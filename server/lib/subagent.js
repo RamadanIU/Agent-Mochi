@@ -14,6 +14,7 @@ import * as KR from './kiro.js';
 import * as AG from './antigravity.js';
 import * as ZC from './zcode.js';
 import * as CO from './coarena.js';
+import * as DSA from './dsapi.js';
 
 export const MAX_DEPTH = 1;
 export const SUB_TOOL_NAMES = new Set(['spawn_subagent', 'list_subagent_models']);
@@ -65,6 +66,7 @@ export const PROVIDERS = [
   { id: 'coarena', name: 'Coarena', base: 'https://coarena.ai/api/v1' },
   { id: 'qwen', name: 'Qwen (chat.qwen.ai)', base: QWEN_BASE },
   { id: 'deepseek', name: 'DeepSeek (chat.deepseek.com)', base: DS_BASE },
+  { id: 'deepseek-api', name: 'DeepSeek API', base: DSA.DSA_BASE },
   { id: 'kiro', name: 'Kiro (kiro.dev)', base: KR.KR_BASE },
   { id: 'antigravity', name: 'Antigravity (Google)', base: AG.AG_BASE },
   { id: 'zcode', name: 'Z Code (z.ai)', base: ZC.ZC_BASE },
@@ -79,7 +81,7 @@ const hostOf = b => { try { return new URL(b).hostname.toLowerCase(); } catch { 
 const isLocal = b => /^(localhost|127\.\d+\.\d+\.\d+|\[?::1\]?|0\.0\.0\.0|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|[\w-]+\.local|host\.docker\.internal)$/.test(hostOf(b));
 const provsOf = S => S.provs && typeof S.provs === 'object' && !Array.isArray(S.provs) ? S.provs : {};
 const known = base => PROVIDERS.find(p => p.base === base) || PROVIDERS.find(p => p.id === 'qwen' && isQwen(base)) || PROVIDERS.find(p => p.id === 'deepseek' && isDeepSeek(base))
-  || PROVIDERS.find(p => p.id === 'kiro' && KR.isKiro(base)) || PROVIDERS.find(p => p.id === 'antigravity' && AG.isAntigravity(base)) || PROVIDERS.find(p => p.id === 'zcode' && ZC.isZcode(base)) || PROVIDERS.find(p => p.id === 'coarena' && CO.isCoarena(base));
+  || PROVIDERS.find(p => p.id === 'kiro' && KR.isKiro(base)) || PROVIDERS.find(p => p.id === 'antigravity' && AG.isAntigravity(base)) || PROVIDERS.find(p => p.id === 'zcode' && ZC.isZcode(base)) || PROVIDERS.find(p => p.id === 'deepseek-api' && DSA.isDsApi(base)) || PROVIDERS.find(p => p.id === 'coarena' && CO.isCoarena(base));
 /* провайдер по адресу: известный — со своим id и именем, свой — «custom:хост» */
 export function provOf(base) {
   base = normBase(base);
@@ -91,8 +93,12 @@ export function provOf(base) {
 /* все, что можно выбрать: известные + сохранённые свои + активный главного агента */
 export function allProviders(S) {
   const out = PROVIDERS.map(p => ({ ...p })), seen = new Set(out.map(p => p.base));
-  for (const b of [S.base, ...Object.keys(provsOf(S))].map(normBase)) {
-    if (!b || seen.has(b) || out.some(p => p.id === provOf(b).id)) continue;
+  const mine = [S.base, ...Object.keys(provsOf(S))].map(normBase).filter(Boolean);
+  for (const b of mine) {
+    if (seen.has(b)) continue;
+    /* известный провайдер, сохранённый под другим адресом (api.deepseek.com/v1, coarena.ai/api…) — тот адрес и берём */
+    const k = out.find(p => p.id === provOf(b).id);
+    if (k) { if (!mine.includes(k.base)) { seen.add(b); k.base = b; } continue; }
     seen.add(b); out.push(provOf(b));
   }
   return out;
@@ -137,7 +143,7 @@ function modelRow(id, info, base, S) {
   if (i.q === 0) tags.push('limit-exhausted');
   if (normBase(base) === normBase(S.base) && id === S.model) tags.push('main-agent');
   /* свои адаптеры (Kiro, Antigravity, Qwen, DeepSeek, Coarena) сами переводят инструменты; OpenRouter отдаёт только модели с tools */
-  const tc = typeof i.tools === 'boolean' ? i.tools : KR.isKiro(base) || AG.isAntigravity(base) || ZC.isZcode(base) || isQwen(base) || isDeepSeek(base) || CO.isCoarena(base) || /openrouter\.ai/.test(base) ? true : null;
+  const tc = typeof i.tools === 'boolean' ? i.tools : KR.isKiro(base) || AG.isAntigravity(base) || ZC.isZcode(base) || isQwen(base) || isDeepSeek(base) || DSA.isDsApi(base) || CO.isCoarena(base) || /openrouter\.ai/.test(base) ? true : null;
   return { id, name: String(i.name || id).slice(0, 80), tool_calling: tc, context: +i.ctx || +i.context || null, ...(tags.length ? { tags } : {}) };
 }
 async function fetchModels(chat, base, modelsFn) {
@@ -258,7 +264,8 @@ export async function runSubagent(chat, a, sig, { friendly = e => e.message, pro
       const P = chat.settings();
       return { ...P, base, key: keyOf(P, base), model, stepLimit: false,
         sys: SUB_SYS + (typeof a.role_prompt === 'string' && a.role_prompt.trim() ? '\nТвоя специализация: ' + a.role_prompt.trim().slice(0, 4000) : ''),
-        think: same ? P.think : false, effort: same ? P.effort : '' };
+        /* DeepSeek API думает по умолчанию — субагенту на нём (не как у главного) размышление тоже включено */
+        think: same ? P.think : DSA.isDsApi(base), effort: same ? P.effort : '' };
     },
     /* наружу — только файл для пользователя (карточка в чате и Telegram); остальное — во внутренний журнал */
     emit(ev, ...x) { return ev === 'file' ? chat.emit(ev, ...x) : false; },
