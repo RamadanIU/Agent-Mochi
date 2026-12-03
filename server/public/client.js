@@ -656,7 +656,7 @@ async function dsCatch(t, mine, dev = dsDev) {
 }
 function mirror() {
   if (!srvSet) return;
-  Object.assign(cfg, { base: srvSet.base, model: srvSet.model, sys: srvSet.sys, vis: srvSet.vis, think: !!srvSet.think, stepLimit: srvSet.stepLimit, maxSteps: srvSet.maxSteps, key: '' });
+  Object.assign(cfg, { base: srvSet.base, model: srvSet.model, sys: srvSet.sys, vis: srvSet.vis, think: !!srvSet.think, effort: srvSet.effort || '', stepLimit: srvSet.stepLimit, maxSteps: srvSet.maxSteps, key: '' });
   provSaved = Object.fromEntries((srvSet.provs || []).map(p => [p.base, p]));
   provOpts();
 }
@@ -800,7 +800,7 @@ $('#c-save').onclick = async () => {
   try { window.personalComputerRoom && personalComputerRoom.sndUI(); } catch (x) {}
   if (!cfg.tts && window.personalComputerStop) personalComputerStop();
   const body = { base: $('#c-base').value.trim(), model: $('#c-model').value.trim(), sys: $('#c-sys').value.trim(), vis: $('#c-vis').checked, think: $('#c-think').checked, ...st };
-  if (isCo(body.base) || ((isKr(body.base) || isAg(body.base)) && !$('#f-effort').hidden)) body.effort = $('#c-effort').value;
+  if (isCo(body.base) || ((isKr(body.base) || isAg(body.base) || isDa(body.base)) && !$('#f-effort').hidden)) body.effort = $('#c-effort').value;
   const k = $('#c-key').value.trim();
   if (k) body.key = k; else if (clearKey) body.clearKey = true;
   try {
@@ -1427,6 +1427,99 @@ window.zcHelp = function (k) {
     +'<p class="hnote">С телефона окно откроется новой вкладкой: войди, нажми «Разрешить» и вернись сюда — вход уже завершится сам.</p>'};
   if(k==='tok')return{t:'Ключ вручную',h:'<p>Есть API-ключ z.ai или BigModel (вида <code>длинный_id.секрет</code>)? Вставь его — Personal Computer сам поймёт, чей он, и есть ли на аккаунте GLM Coding Plan. Подойдёт и строка <code>ZAI_API_KEY=…</code> или файл настроек целиком.</p><p>Ключ берут на z.ai → API Keys (или bigmodel.cn → API 密钥).</p>'};
   return null};
+
+/* ---------- DeepSeek API (api.deepseek.com): официальный API по ключу ----------
+   Обычный ключ sk-… с platform.deepseek.com, но со своими умениями: модели с контекстом до 1M и ценами (вне пика и в
+   час пик), баланс счёта, размышление (включено по умолчанию у самого DeepSeek) и его уровень — у каждой модели свои.
+   Здесь — только экран: что показать под ключом и моделью; запросы, повторы и размышления в истории — на сервере (dsapi.js) */
+window.isDa = b => { try { return new URL(String(b || '').trim()).hostname === 'api.deepseek.com'; } catch (e) { return false; } };
+let daInfo = {}, daBal = null, daPeak = false;
+const daInfoOf = () => daInfo[mi().value.trim()] || null;
+const daNames = { low: 'Низкий', high: 'Высокий', max: 'Максимальный' };
+const keyHint2 = keyHint;
+keyHint = function () {
+  keyHint2();
+  if (!isDa($('#c-base').value)) return;
+  $('#c-key').placeholder = provSaved[$('#c-base').value.trim().replace(/\/+$/, '')]?.hasKey ? 'сохранён на сервере · пусто = не менять' : 'sk-… (platform.deepseek.com/api_keys)';
+  $('#f-think').hidden = false; $('#f-think').querySelector('span').firstChild.nodeValue = 'Размышление';
+  daEffort();
+};
+/* уровень размышления: только когда размышление включено; «по умолчанию» — уровень модели (у DeepSeek — высокий) */
+function daEffort() {
+  const sel = $('#c-effort'), m = daInfoOf(), list = m && m.efforts && m.efforts.length ? m.efforts : ['low', 'high', 'max'];
+  sel.textContent = ''; sel.add(new Option('По умолчанию' + (m && m.def && daNames[m.def] ? ' (' + daNames[m.def].toLowerCase() + ')' : ''), ''));
+  for (const e of list) sel.add(new Option(daNames[e] || e, e));
+  sel.value = list.includes(effortVal) ? effortVal : '';
+  $('#f-effort').hidden = !$('#c-think').checked;
+  $('#f-effort').querySelector('.fl').firstChild.nodeValue = 'Уровень размышления';
+}
+const coEffort2 = window.coEffort;
+window.coEffort = () => { if (isDa($('#c-base').value)) return daEffort(); return coEffort2(); };
+$('#c-think').addEventListener('change', () => { if (isDa($('#c-base').value)) { daEffort(); daHint(); } });
+/* сменили провайдера на DeepSeek API впервые — модель по умолчанию и размышление, как у самого DeepSeek */
+prov.addEventListener('change', () => { const b = provBase(prov.value); if (isDa(b) && provNew) { mi().value = 'deepseek-flash'; $('#c-think').checked = true; daEffort(); } });
+const money = (x, cur) => (cur === 'CNY' ? '¥' : cur === 'USD' ? '$' : '') + (Math.round(x * 100) / 100).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + (cur === 'CNY' || cur === 'USD' ? '' : ' ' + cur);
+const balText = b => {
+  if (!b) return '';
+  const l = b.list || [];
+  if (!l.length || !l.some(x => x.total > 0)) return 'на счёте пусто — пополни на platform.deepseek.com/top_up';
+  return 'баланс ' + l.filter(x => x.total > 0).map(x => money(x.total, x.cur) + (x.granted > 0 ? ' (из них подарено ' + money(x.granted, x.cur) + ')' : '')).join(' + ') + (b.ok ? '' : ' — DeepSeek пока не пускает к моделям');
+};
+const loadModels2 = loadModels;
+loadModels = async function () {
+  const base = $('#c-base').value.trim().replace(/\/+$/, ''), key = $('#c-key').value.trim(), h = $('#mh');
+  if (!isDa(base)) return loadModels2();
+  const t = ++mt;
+  h.textContent = 'Проверяю ключ и баланс DeepSeek…'; h.dataset.s = 'wait';
+  try {
+    const r = await post('api/models', { base, key }); if (t !== mt) return;
+    mdl = r.models.slice(); daInfo = Object.fromEntries((r.info || []).map(m => [m.id, m])); daBal = r.balance || null; daPeak = !!r.peak; qwInfo = {};
+    const cur = mi().value.trim(); if (mdl.length && (!cur || (!mdl.includes(cur) && !/^deepseek-(chat|reasoner)$/.test(cur)))) mi().value = r.def || mdl[0];
+    provNew = false; daEffort();
+    if (r.needKey) { h.textContent = 'Вставь ключ DeepSeek API (sk-…) с platform.deepseek.com/api_keys — проверю его и покажу баланс'; delete h.dataset.s; return; }
+    h.dataset.s = daBal && daBal.list && !daBal.list.some(x => x.total > 0) ? 'err' : 'ok';
+    daHint(true);
+  } catch (e) {
+    if (t !== mt) return; mdl = []; daBal = null; h.dataset.s = 'err';
+    const u = e.j && e.j.upstream;
+    if ((e.status === 401 || u === 401) && !key && !(provSaved[base] && provSaved[base].hasKey)) { h.textContent = 'Вставь ключ DeepSeek API (sk-…) с platform.deepseek.com/api_keys'; delete h.dataset.s; return; }
+    h.textContent = e.message;
+  }
+};
+/* под полем модели: что умеет выбранная модель, сколько стоит сейчас и сколько денег на счёте */
+const ctxText = n => !n ? '' : n >= 1e6 ? 'контекст ' + (Math.round(n / 1048576 * 10) / 10).toLocaleString('ru-RU') + ' млн' : 'контекст ' + Math.round(n / 1024) + 'K';
+const usd = x => '$' + String(x).replace('.', ',');
+function daHint(fresh) {
+  const h = $('#mh'), m = daInfoOf();
+  if (!isDa($('#c-base').value) || (h.dataset.s === 'err' && !fresh) || h.dataset.s === 'wait' || !mdl.length) return;
+  const legacy = /^deepseek-(chat|reasoner)$/.test(mi().value.trim());
+  if (!m && !legacy) { h.textContent = 'Такой модели нет у DeepSeek — выбери из списка'; h.dataset.s = 'err'; return; }
+  const k = daPeak ? 2 : 1, p = m && m.price;
+  const parts = legacy ? ['старое имя: DeepSeek ведёт его на deepseek-flash — лучше выбери модель из списка']
+    : [m.name, m.img ? 'видит картинки и PDF' : 'только текст', ctxText(m.ctx),
+      p ? (daPeak ? 'час пик' : 'вне пика') + ': ' + usd(+(p.miss * k).toFixed(3)) + ' вход, ' + usd(+(p.out * k).toFixed(3)) + ' ответ за 1M (из кэша — ' + usd(+(p.hit * k).toFixed(4)) + ')' : ''];
+  const bal = balText(daBal);
+  h.textContent = [...parts, bal].filter(Boolean).join(' · ');
+  if (!(daBal && daBal.list && !daBal.list.some(x => x.total > 0))) h.dataset.s = 'ok';
+}
+mi().addEventListener('input', () => { if (isDa($('#c-base').value)) { if ($('#mh').dataset.s !== 'wait') delete $('#mh').dataset.s; daHint(); daEffort(); } });
+mi().addEventListener('change', () => { if (isDa($('#c-base').value)) { daHint(); daEffort(); } });
+const mdlLabel2 = window.mdlLabel;
+window.mdlLabel = x => { if (!isDa($('#c-base').value)) return mdlLabel2(x); const m = daInfo[x]; return m ? m.name + (m.img ? ' · картинки' : '') + (m.ctx ? ' · ' + ctxText(m.ctx).replace('контекст ', '') : '') : ''; };
+/* справка под «?» у DeepSeek API */
+const helpOf2 = helpOf;
+helpOf = function (k) {
+  if (!isDa($('#c-base').value)) return helpOf2(k);
+  const m = daInfoOf();
+  if (k === 'think') return { t: 'Размышление', h: '<p>Модель DeepSeek сначала думает, потом отвечает: сложные задачи решает заметно лучше, но отвечает дольше, а размышления оплачиваются как ответ. У самого DeepSeek размышление включено по умолчанию.</p>'
+    + '<p>Размышления модели между вызовами инструментов Personal Computer возвращает ей сам — так требует DeepSeek, и так модель не теряет нить. Название чата придумывается без размышлений — дешевле.</p>'
+    + '<p>В чате размышлений не видно — зажми компьютер, и откроется окно с размышлениями по шагам.</p>' };
+  if (k === 'effort') return { t: 'Уровень размышления', h: '<p>Сколько модель думает перед ответом: «Низкий» — быстро и дёшево, «Высокий» — как у DeepSeek по умолчанию, «Максимальный» — для самых сложных задач (ответ может быть до 128K токенов).</p>'
+    + (m && m.efforts ? '<p>У ' + esc(m.name || m.id) + ' уровни: ' + m.efforts.map(e => esc((daNames[e] || e).toLowerCase())).join(', ') + '.</p>' : '')
+    + '<p>Если модель потратит весь ответ на размышления, Personal Computer сам повторит запрос без них.</p>' };
+  if (k === 'vis') return { t: 'Показывать файлы модели', h: '<p>Картинки и PDF из твоих сообщений уходят прямо в модель — у DeepSeek их видит <b>deepseek-flash</b>. Модель только для текста (deepseek-v4-pro) их не получает: файлы лежат на сервере в inbox/, и Personal Computer откроет их своими инструментами.</p>' };
+  return helpOf2(k);
+};
 
 /* ---------- окно проверки DeepSeek ----------
    Сайт попросил подтвердить, что ты не робот, или не узнал устройство при входе по паролю. Сервер открывает

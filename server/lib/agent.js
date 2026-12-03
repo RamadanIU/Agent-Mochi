@@ -18,6 +18,7 @@ import * as CO from './coarena.js';
 import * as KR from './kiro.js';
 import * as AG from './antigravity.js';
 import * as ZC from './zcode.js';
+import * as DSA from './dsapi.js';
 import { deviceId as dsDeviceId } from './webcheck.js';
 /* веб-чаты по токену аккаунта (Qwen, DeepSeek): свой протокол, история живёт на сайте, файлы уходят туда целиком */
 const isWeb = base => isQwen(base) || isDeepSeek(base);
@@ -167,7 +168,7 @@ const hostOf = base => { try { return new URL(base).hostname.toLowerCase(); } ca
 const USAGE = { stream_options: { include_usage: true } };
 export function cacheHints(base, model, key) {
   const h = hostOf(base), m = String(model || '').toLowerCase().replace(/^~/, '');
-  if (h === 'api.deepseek.com' || /^dashscope(-intl|-us)?\.aliyuncs\.com$/.test(h)) return { body: USAGE, sysMark: false };
+  if (h === 'api.deepseek.com' || DSA.isDsApi(base) || /^dashscope(-intl|-us)?\.aliyuncs\.com$/.test(h)) return { body: USAGE, sysMark: false };
   if (!key) return { body: h === 'api.openai.com' ? USAGE : {}, sysMark: false };
   if (h === 'api.openai.com') return { body: { prompt_cache_key: key, ...USAGE }, sysMark: false };
   if (h === 'openrouter.ai' || h.endsWith('.openrouter.ai')) {
@@ -441,12 +442,13 @@ export class Chat extends EventEmitter {
         if (t && !m.named && !m.del) { Object.assign(m, { title: t, named: 1 }); this.metaChanged(); }
         return;
       }
-      const h = { 'Content-Type': 'application/json' }, co = CO.isCoarena(S.base), zc = ZC.isZcode(S.base);
+      const h = { 'Content-Type': 'application/json' }, co = CO.isCoarena(S.base), zc = ZC.isZcode(S.base), da = DSA.isDsApi(S.base);
       if (S.key) h.Authorization = 'Bearer ' + S.key;
       /* Coarena: название — на самом низком уровне размышления, иначе думающая модель тратит на него весь ответ */
       if (co) await CO.catalog().catch(() => null);
-      const r = await apiFetch((co ? CO.apiBase(S.base) : zc ? ZC.apiBase(S.zcAuth) : S.base.replace(/\/+$/, '')) + '/chat/completions', { method: 'POST', headers: h, signal: AbortSignal.timeout(60000),
-        body: JSON.stringify({ model: S.model, messages: [{ role: 'system', content: TITLE_SYS }, { role: 'user', content: text }], stream: false, ...(co ? CO.extra({ model: S.model, effort: 'none', stream: false }) : zc ? ZC.extra({ model: S.model, think: false }) : {}) }) });
+      /* DeepSeek API: думает по умолчанию — для названия размышление выключаем (иначе платим за мысли) */
+      const r = await apiFetch((co ? CO.apiBase(S.base) : zc ? ZC.apiBase(S.zcAuth) : da ? DSA.apiBase(S.base) : S.base.replace(/\/+$/, '')) + '/chat/completions', { method: 'POST', headers: h, signal: AbortSignal.timeout(60000),
+        body: JSON.stringify({ model: S.model, messages: [{ role: 'system', content: TITLE_SYS }, { role: 'user', content: text }], stream: false, ...(co ? CO.extra({ model: S.model, effort: 'none', stream: false }) : zc ? ZC.extra({ model: S.model, think: false }) : da ? { ...DSA.extra({ model: S.model, think: false, stream: false, user: DSA.userTag(this.u?.id) }), max_tokens: 200 } : {}) }) });
       if (!r.ok) return;
       const t = cleanTitle((await r.json().catch(() => null))?.choices?.[0]?.message?.content);
       /* пока модель думала, чат переименовали или удалили — их выбор главнее */
@@ -516,8 +518,12 @@ export class Chat extends EventEmitter {
   dropParts(msgs) { for (const m of msgs) if (m._pf) fs.rm(this.partsFile(m._pf), { force: true }, () => {}); }
 
   /* в запрос уходят вложения трёх последних сообщений с файлами; уровень отката: 1 — без PDF, 2 — без всего */
-  wire() {
-    const S = this.settings(), H = this.doc.v.hist, lvl = S.vis === false ? 2 : this.noVis, co = CO.isCoarena(S.base), ag = AG.isAntigravity(S.base) || ZC.isZcode(S.base), key = rsKey(S);
+  /* o.dsThink — запрос к DeepSeek API с размышлением: каждому ответу модели — его reasoning_content (см. ниже) */
+  wire(o = {}) {
+    const S = this.settings(), H = this.doc.v.hist, co = CO.isCoarena(S.base), ag = AG.isAntigravity(S.base) || ZC.isZcode(S.base), key = rsKey(S);
+    const da = DSA.isDsApi(S.base), daBase = String(S.base || '').trim().replace(/\/+$/, '') + '|';
+    /* модель DeepSeek только для текста (V4 Pro) — картинки и PDF не шлём: они лежат в inbox/, агент откроет их инструментами */
+    const lvl = S.vis === false || (da && DSA.modelInfo(S.model)?.img === false) ? 2 : this.noVis;
     const rec = new Set(H.map((m, i) => m._pf ? i : -1).filter(i => i >= 0).slice(-3));
     const us = H.map((m, i) => m.role === 'user' ? i : -1).filter(i => i >= 0), k = winStart(us.length), from = k ? us[k] : 0;
     const out = [];
@@ -526,11 +532,14 @@ export class Chat extends EventEmitter {
       /* размышления модели (Coarena, Antigravity, Z Code): возвращаем их той же модели того же провайдера — без них
          думающая модель теряет нить между вызовами инструментов, а чужой модели они ни к чему */
       if (_rs && (co || ag) && _rs.b === key) Object.assign(m, _rs.f);
+      /* DeepSeek API: в запросе с инструментами размышления ВСЕХ прошлых ответов модели возвращаются ей (иначе 400) —
+         от любой модели DeepSeek API; ответ без размышлений (их тогда не было или писал другой провайдер) — с пустыми */
+      if (da && o.dsThink && m.role === 'assistant') m.reasoning_content = _rs && String(_rs.b).startsWith(daBase) && typeof _rs.f?.reasoning_content === 'string' ? _rs.f.reasoning_content : '';
       /* Ollama не принимает историю, где аргументы вызова — не JSON-объект (обрезаны или пустые): шлём {} — модель и так получила ошибку */
       if (m.tool_calls) m.tool_calls = m.tool_calls.map(c => argsOk(c.function.arguments) ? c : { ...c, function: { ...c.function, arguments: '{}' } });
       if (_pf && lvl < 2 && rec.has(i)) {
         const ps = this.loadParts(_pf).filter(p => lvl < 1 || p.type === 'image_url');
-        if (ps.length) m.content = [{ type: 'text', text: m.content }, ...ps];
+        if (ps.length) m.content = [{ type: 'text', text: m.content }, ...(da ? ps.map(DSA.filePart) : ps)];
       } else if (_vi) m.content += lvl < 2 ? ' (картинка была открыта давно и уже не передаётся — открой её снова, если нужно)' : ' (модель не принимает картинки — изображение не передано, ты его не видишь)';
       out.push(m);
     }
@@ -827,6 +836,7 @@ export class Chat extends EventEmitter {
     if (nm === 'view_image') {
       if (KR.isKiro(this.settings().base) && KR.modelInfo(this.settings().model)?.img === false) return 'Ошибка: эта модель Kiro не видит картинки — смотреть нечем. Опиши файл по метаданным (run_command: file, identify) или скажи пользователю, что для картинок нужна модель Claude.';
       if (ZC.isZcode(this.settings().base) && ZC.modelInfo(this.settings().model)?.img === false) return 'Ошибка: эта модель GLM не видит картинки — смотреть нечем. Опиши файл по метаданным (run_command: file, identify) или скажи пользователю, что для картинок нужна модель GLM с «V» в названии (например, GLM-4.6V).';
+      if (DSA.isDsApi(this.settings().base) && DSA.modelInfo(this.settings().model)?.img === false) return 'Ошибка: эта модель DeepSeek (' + this.settings().model + ') работает только с текстом — смотреть картинку нечем. Опиши файл по метаданным (run_command: file, identify) или скажи пользователю, что картинки видит модель deepseek-flash (настройки → Модель).';
       if (AG.isAntigravity(this.settings().base) && AG.modelInfo(this.settings().model)?.img === false) return 'Ошибка: эта модель Antigravity не видит картинки — смотреть нечем. Опиши файл по метаданным (run_command: file, identify) или скажи пользователю, что для картинок нужна модель Gemini или Claude.';
       if (!isWeb(this.settings().base) && (this.settings().vis === false || this.noVis >= 2)) return 'Ошибка: эта модель не видит картинки (или зрение выключено в настройках) — смотреть нечем. Опиши файл по метаданным (run_command: file, identify) или скажи пользователю, что нужна модель со зрением.';
       if (!String(a.path || '').trim()) return 'Ошибка: нет параметра path';
@@ -1038,9 +1048,15 @@ export class Chat extends EventEmitter {
        а ключ — тот, что сервер сам взял в кабинете при входе */
     const zc = ZC.isZcode(S.base);
     if (zc && !S.key) throw Object.assign(new Error('нет входа в Z Code'), { human: 'Сначала войди в Z Code: настройки → Модель → «Z Code (z.ai)» → «Войти через Z.ai».', detail: '' });
+    /* DeepSeek API: модели и их умения — из каталога (/models по ключу); размышление — переключатель «Размышление»,
+       глубина — «Уровень размышления». daThink сбрасывается, если DeepSeek не принял историю с размышлениями */
+    const da = DSA.isDsApi(S.base);
+    if (da && !S.key) throw Object.assign(new Error('нет ключа DeepSeek API'), { status: 401, human: 'Вставь ключ DeepSeek API: настройки → Модель → «DeepSeek API». Ключ создаётся на platform.deepseek.com/api_keys.', detail: '' });
+    if (da) await DSA.catalog(S.key).catch(e => console.warn('deepseek api:', e.message));
+    let daThink = da && S.think !== false, daBusy = 0;
     let effort = S.effort, emptied = 0;
     for (let attempt = 0; ; attempt++) {
-      const msgs = this.wire(), hasM = msgs.some(m => Array.isArray(m.content));
+      const msgs = this.wire({ dsThink: daThink }), hasM = msgs.some(m => Array.isArray(m.content));
       const ch = cacheHints(S.base, S.model, this.cacheKey());
       const h = { 'Content-Type': 'application/json' };
       if (S.key) h.Authorization = 'Bearer ' + S.key;
@@ -1050,9 +1066,9 @@ export class Chat extends EventEmitter {
       const poke = () => { clearTimeout(it); it = setTimeout(() => idle.abort(), 180000); };
       const signal = AbortSignal.any([sig, idle.signal]);
       try {
-        const url = (co ? CO.apiBase(S.base) : zc ? ZC.apiBase(S.zcAuth) : S.base.replace(/\/+$/, '')) + '/chat/completions';
+        const url = (co ? CO.apiBase(S.base) : zc ? ZC.apiBase(S.zcAuth) : da ? DSA.apiBase(S.base) : S.base.replace(/\/+$/, '')) + '/chat/completions';
         const r = await apiFetch(url, { method: 'POST', headers: h, signal,
-          body: JSON.stringify({ model: S.model, messages: [{ role: 'system', content: ch.sysMark ? [{ type: 'text', text: sys, cache_control: { type: 'ephemeral' } }] : sys }, ...msgs], ...(tools.length ? { tools } : {}), stream: true, ...ch.body, ...(co ? CO.extra({ model: S.model, effort }) : zc ? ZC.extra({ model: S.model, think: S.think }) : {}) }) });
+          body: JSON.stringify({ model: S.model, messages: [{ role: 'system', content: ch.sysMark ? [{ type: 'text', text: sys, cache_control: { type: 'ephemeral' } }] : sys }, ...msgs], ...(tools.length ? { tools } : {}), stream: true, ...ch.body, ...(co ? CO.extra({ model: S.model, effort }) : zc ? ZC.extra({ model: S.model, think: S.think }) : da ? DSA.extra({ model: S.model, think: daThink, effort, user: DSA.userTag(this.u?.id) }) : {}) }) });
         if (!r.ok) {
           const full = await r.text().catch(() => ''), et = full.slice(0, 300);
           /* Coarena объясняет ошибку кодом: условия не приняты, лимит на сегодня, ключ истёк — повторять бесполезно,
@@ -1072,6 +1088,15 @@ export class Chat extends EventEmitter {
             if (hm?.retry && attempt < 4) { const ra = +r.headers.get('retry-after'); await sleep(ra > 0 && ra < 120 ? ra * 1000 : [3000, 8000, 20000, 40000][attempt], sig); if (sig.aborted) throw abortErr(); continue; }
             if (hm && !hm.retry) throw Object.assign(new Error(hm.text), { status: r.status, human: hm.text, ...(hm.relogin ? { relogin: true } : {}), detail: et });
           }
+          /* DeepSeek API: не принял историю с размышлениями — один повтор без размышления (там reasoning_content не нужен);
+             ключ, деньги, параметры — повторять бесполезно; «много одновременных запросов» и перегрузка — ждём и повторяем */
+          if (da) {
+            let j = null; try { j = JSON.parse(full); } catch {}
+            if (daThink && DSA.reasoningRefused(r.status, j)) { daThink = false; this.push({ kind: 'note', text: 'DeepSeek не принял размышления из истории — этот шаг модель сделает без размышления' }); continue; }
+            if ((r.status === 429 || r.status === 503) && attempt < 5) { const ra = +r.headers.get('retry-after'); await sleep(ra > 0 && ra < 120 ? ra * 1000 : [3000, 8000, 20000, 40000, 60000][attempt], sig); if (sig.aborted) throw abortErr(); continue; }
+            const hm = DSA.human(r.status, j);
+            if (hm && (r.status < 500 || attempt >= 3) && !(hasM && [400, 413, 422].includes(r.status) && this.noVis < 2)) throw Object.assign(new Error(hm), { status: r.status, human: hm, detail: et });
+          }
           /* страница блокировки Cloudflare: ключ ни при чём, повторять бесполезно */
           const cf = cfBlock(r.status, full, r.headers);
           if (cf) throw Object.assign(new Error('HTTP ' + r.status), { status: r.status, cf: cfMessage(cf, url, r.headers), detail: '' });
@@ -1086,14 +1111,25 @@ export class Chat extends EventEmitter {
         const out = await this.readReply(r, poke, co ? { model: S.model } : null);
         /* Coarena: думающая модель промолчала (часто — размышления съели весь лимит ответа). Один раз пробуем снова
            на уровне пониже — об этом пишем в чат; не вышло — объясняем, что случилось */
+        /* DeepSeek API: не хватило мощностей посреди ответа — повторяем (что модель успела написать, уже на экране,
+           но в историю не попадёт: следующий запрос начнёт ответ заново) */
+        if (da && out.finish === 'insufficient_system_resource' && daBusy++ < 3 && !sig.aborted) {
+          this.push({ kind: 'note', text: 'У DeepSeek не хватило мощностей — повторяю запрос' });
+          await sleep([3000, 10000, 30000][daBusy - 1], sig); if (sig.aborted) throw abortErr(); continue;
+        }
         if (out.empty) {
+          if (da && !emptied++ && !sig.aborted && out.finish !== 'content_filter') {
+            this.push({ kind: 'note', text: out.finish === 'length' ? 'Модель потратила весь ответ на размышления — повторяю без размышления' : 'Модель вернула пустой ответ — повторяю' });
+            if (out.finish === 'length') daThink = false;
+            continue;
+          }
           if (co && !emptied++ && !sig.aborted) {
             const low = CO.effortFor(out.finish === 'length' || !effort ? 'low' : effort, CO.modelInfo(S.model));
             this.push({ kind: 'note', text: out.finish === 'length' ? 'Модель потратила весь ответ на размышления — повторяю с уровнем «' + (CO.EFFORT_NAMES[low] || low) + '»' : 'Модель вернула пустой ответ — повторяю' });
             if (out.finish === 'length') effort = low;
             continue;
           }
-          throw Object.assign(new Error(co ? CO.emptyWhy({ ...out, model: S.model, headers: r.headers }) : 'Модель вернула пустой ответ. Нажми «Повторить» или выбери другую модель в настройках.'), { detail: out.finish ? 'finish_reason: ' + out.finish : '' });
+          throw Object.assign(new Error(co ? CO.emptyWhy({ ...out, model: S.model, headers: r.headers }) : da ? DSA.emptyWhy(out) : 'Модель вернула пустой ответ. Нажми «Повторить» или выбери другую модель в настройках.'), { detail: out.finish ? 'finish_reason: ' + out.finish : '' });
         }
         return out;
       } catch (e) {
@@ -1363,7 +1399,7 @@ export class Chat extends EventEmitter {
     const used = (+usage?.prompt_tokens || 0) + (+usage?.completion_tokens || 0);
     const rd = rdet.filter(Boolean), rs = rkey || rd.length ? { ...(rkey ? { [rkey]: think } : {}), ...(rd.length ? { reasoning_details: rd } : {}) } : null;
     const cache = cacheOf(usage);
-    return { text, calls, used: used > 0 ? used : 0, ...(cache ? { cache } : {}), ...(think.trim() ? { think: think.trim() } : {}), ...(rs ? { rs } : {}) };
+    return { text, calls, used: used > 0 ? used : 0, ...(finish ? { finish } : {}), ...(cache ? { cache } : {}), ...(think.trim() ? { think: think.trim() } : {}), ...(rs ? { rs } : {}) };
   }
 
   /* убрать секрет (токен бота) из истории и журнала — он уже сохранён в защищённом месте */

@@ -26,6 +26,7 @@ import * as KR from './kiro.js';
 import * as AG from './antigravity.js';
 import * as ZC from './zcode.js';
 import * as CO from './coarena.js';
+import * as DSA from './dsapi.js';
 import { tokens } from './ext.js';
 
 const BODY_MAX = 64 * 2 ** 20, IMG_MAX = 20 * 2 ** 20;
@@ -109,6 +110,8 @@ export async function modelList(chat, k, { refresh = false } = {}) {
       out.push(row(m.id));
       if (thinkable && m.tags?.includes('reasoning')) out.push(row(m.id + ':thinking', { name: (m.name || m.id) + ' (размышления)', thinking: true }));
     }
+    /* DeepSeek API: привычные старые имена (их DeepSeek снимает) — тоже работают: шлюз ведёт их на deepseek-flash */
+    if (DSA.isDsApi(p.base)) for (const a of ['deepseek-chat', 'deepseek-reasoner']) out.push({ id: p.id + '/' + a, object: 'model', created: t, owned_by: p.id, name: 'DeepSeek V4.1 Flash' + (DSA.LEGACY[a] ? ' (размышления)' : ' (без размышлений)'), provider: p.name, alias_of: p.id + '/' + DSA.DEF_MODEL, ...(DSA.LEGACY[a] ? { thinking: true } : {}) });
     if (isDeepSeek(p.base)) for (const [a, th] of Object.entries(DS_ALIAS)) out.push({ id: p.id + '/' + a, object: 'model', created: t, owned_by: p.id, name: 'DeepSeek' + (th ? ' (размышления)' : ''), provider: p.name, alias_of: p.id + '/deepseek', ...(th ? { thinking: true } : {}) });
   }
   return out;
@@ -144,6 +147,8 @@ export async function resolveModel(chat, k, want) {
   const pref = [k.model && k.model.includes('/') ? SA.findProvider(S, k.model.split('/')[0])?.base : '', SA.normBase(S.base)].filter(Boolean);
   const rank = p => { const i = pref.indexOf(p.base); return i < 0 ? 99 : i; };
   const provs = SA.allProviders(S).filter(p => allowed(k, p) && SA.availability(S, p.base).available).sort((a, b) => rank(a) - rank(b));
+  /* deepseek-chat, deepseek-reasoner: есть официальный DeepSeek API — к нему (модель переводит passthrough), иначе — по аккаунту */
+  if (m in DSA.LEGACY) { const da = provs.find(p => DSA.isDsApi(p.base)); if (da) return { prov: da, model: m, think }; }
   if (m in DS_ALIAS) { const ds = provs.find(p => isDeepSeek(p.base)); if (ds) return { prov: ds, model: 'deepseek', think: think ?? DS_ALIAS[m] }; }
   const find = () => provs.find(p => SA.cachedModels(chat.u, p.base)?.some(x => x.id === m)) || provs.find(p => savedModel(S, p.base) === m);
   let p = find();
@@ -318,7 +323,7 @@ function sseWriter(res, h) {
 }
 
 /* ---------- обычный провайдер: тело как есть, подставляем модель и ключ ---------- */
-async function passthrough(res, X, { chat, prov, model, path, body }) {
+async function passthrough(res, X, { chat, prov, model, path, body, think = null }) {
   const S = chat.settings(), base = prov.base, key = SA.keyOf(S, base), co = CO.isCoarena(base), zc = ZC.isZcode(base);
   const url = (co ? CO.apiBase(base) : zc ? ZC.apiBase(S.zcAuth) : base) + path;
   const out = { ...body, model };
@@ -327,6 +332,15 @@ async function passthrough(res, X, { chat, prov, model, path, body }) {
     const re = String(body.reasoning_effort ?? body.reasoning?.effort ?? '').toLowerCase();
     if (re) out.thinking = { type: re === 'none' ? 'disabled' : 'enabled' };
     delete out.reasoning_effort; delete out.reasoning;
+  }
+  /* DeepSeek API: старые имена (deepseek-chat — без размышлений, deepseek-reasoner — с ними) → deepseek-flash;
+     «…:thinking» → thinking enabled; usage в потоке — для учёта ключа (DeepSeek кладёт его в последний кусок ответа) */
+  if (DSA.isDsApi(base) && path === '/chat/completions') {
+    if (model in DSA.LEGACY) { const th = DSA.LEGACY[model]; out.model = DSA.DEF_MODEL; if (th !== null && out.thinking == null && out.reasoning_effort == null) out.thinking = { type: th ? 'enabled' : 'disabled' }; }
+    if (think && out.thinking == null) out.thinking = { type: 'enabled' };
+    if (out.reasoning && typeof out.reasoning === 'object' && out.reasoning_effort == null && out.reasoning.effort) out.reasoning_effort = String(out.reasoning.effort);
+    delete out.reasoning;
+    if (out.stream && out.stream_options == null) out.stream_options = { include_usage: true };
   }
   /* Coarena: потолок ответа у каждой модели свой — если клиент не указал, ставим как у агента */
   if (co && path === '/chat/completions' && out.max_tokens == null && out.max_completion_tokens == null) {
@@ -519,7 +533,7 @@ async function chatCompletions(res, X, body, { legacy = false } = {}) {
     return adapter(res, X, { chat, prov, model, think, body, label, legacy: legacy ? { prompt } : null });
   }
   X.inEst = tokens(legacy ? body.prompt : body.messages || '');
-  return passthrough(res, X, { chat, prov, model, path: legacy ? '/completions' : '/chat/completions', body });
+  return passthrough(res, X, { chat, prov, model, think, path: legacy ? '/completions' : '/chat/completions', body });
 }
 
 async function embeddings(res, X, body) {
