@@ -22,6 +22,7 @@ import * as KR from './kiro.js';
 import * as AG from './antigravity.js';
 import * as ZC from './zcode.js';
 import * as DSA from './dsapi.js';
+import * as NV from './nvidia.js';
 import * as DC from './webcheck.js';
 import * as X from './ext.js';
 import { putInbox, storeCopy, getFile, userDir, safeName } from './files.js';
@@ -242,7 +243,7 @@ function putSettings(c, b) {
   /* Kiro, Antigravity и Z Code: доступ приходит только входом (kiroLogin / agLogin / zcLogin, «Токен вручную») — вписанное в поле ключа не берём */
   else if (KR.isKiro(cur) || AG.isAntigravity(cur) || ZC.isZcode(cur)) { if (moved) s.key = P[cur]?.key || ''; }
   /* токен Qwen и DeepSeek вставляют как попало (Bearer, cookie, JSON из localStorage) — храним только сам токен; JWT бывает длинным */
-  else if (typeof b.key === 'string' && b.key.trim()) s.key = QW.isQwen(cur) ? QW.parseToken(b.key).slice(0, 8000) : DS.isDeepSeek(cur) ? DS.parseToken(b.key).slice(0, 8000) : CO.isCoarena(cur) ? CO.parseKey(b.key) : DSA.isDsApi(cur) ? DSA.parseKey(b.key) : b.key.trim().slice(0, 500);
+  else if (typeof b.key === 'string' && b.key.trim()) s.key = QW.isQwen(cur) ? QW.parseToken(b.key).slice(0, 8000) : DS.isDeepSeek(cur) ? DS.parseToken(b.key).slice(0, 8000) : CO.isCoarena(cur) ? CO.parseKey(b.key) : DSA.isDsApi(cur) ? DSA.parseKey(b.key) : NV.isNvidia(cur) ? NV.parseKey(b.key) : b.key.trim().slice(0, 500);
   else if (moved) s.key = P[cur]?.key || '';
   if (b.model !== undefined) s.model = String(b.model).trim().slice(0, 200) || DEF_SETTINGS.model;
   else if (moved && P[cur]?.model) s.model = P[cur].model;
@@ -251,7 +252,7 @@ function putSettings(c, b) {
   if (b.stepLimit !== undefined) s.stepLimit = !!b.stepLimit;
   if (b.think !== undefined) s.think = !!b.think;
   /* уровень размышления (Coarena): '' — как решит модель */
-  if (b.effort !== undefined) { const e = String(b.effort || ''); if (e && !CO.EFFORTS.includes(e) && !KR.EFFORTS.includes(e) && !AG.EFFORTS.includes(e) && !DSA.EFFORTS.includes(e)) throw new HttpErr(400, 'Неизвестный уровень размышления'); s.effort = e; }
+  if (b.effort !== undefined) { const e = String(b.effort || ''); if (e && !CO.EFFORTS.includes(e) && !KR.EFFORTS.includes(e) && !AG.EFFORTS.includes(e) && !DSA.EFFORTS.includes(e) && !NV.EFFORTS.includes(e)) throw new HttpErr(400, 'Неизвестный уровень размышления'); s.effort = e; }
   if (steps !== undefined) s.maxSteps = steps;
   /* субагент по умолчанию: '' — как у главного агента (провайдер и модель), лимит шагов — от 1 до MAX_SUB_STEPS */
   if (b.subProvider !== undefined) {
@@ -332,6 +333,12 @@ async function models(c, b) {
   if (DSA.isDsApi(base)) {
     try { return await DSA.check(String(b.key || '').trim() ? DSA.parseKey(b.key) : key); }
     catch (e) { throw new HttpErr(e.status === 401 || e.status === 403 ? e.status : 502, e.human || e.message || 'DeepSeek не отвечает', { human: true, ...(e.status ? { upstream: e.status } : {}) }); }
+  }
+  /* NVIDIA Build: модели — из открытого каталога (умения, уровни размышления); ключ проверяем пустым запросом
+     (NVIDIA смотрит ключ раньше тела — модель не запускается). Ключ из поля — как вставили (Bearer, NVIDIA_API_KEY=…) */
+  if (NV.isNvidia(base)) {
+    try { return await NV.check(String(b.key || '').trim() ? NV.parseKey(b.key) : key); }
+    catch (e) { throw new HttpErr(e.status === 401 || e.status === 403 ? e.status : 502, e.human || e.message || 'NVIDIA не отвечает', { human: true, ...(e.status ? { upstream: e.status } : {}) }); }
   }
   /* Coarena: модели с уровнями размышления — из открытого каталога, ключ и остаток дневного лимита — по /limits */
   if (CO.isCoarena(base)) {

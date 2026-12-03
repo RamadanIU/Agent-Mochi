@@ -15,6 +15,7 @@ import * as AG from './antigravity.js';
 import * as ZC from './zcode.js';
 import * as CO from './coarena.js';
 import * as DSA from './dsapi.js';
+import * as NV from './nvidia.js';
 
 export const MAX_DEPTH = 1;
 export const SUB_TOOL_NAMES = new Set(['spawn_subagent', 'list_subagent_models']);
@@ -67,6 +68,7 @@ export const PROVIDERS = [
   { id: 'qwen', name: 'Qwen (chat.qwen.ai)', base: QWEN_BASE },
   { id: 'deepseek', name: 'DeepSeek (chat.deepseek.com)', base: DS_BASE },
   { id: 'deepseek-api', name: 'DeepSeek API', base: DSA.DSA_BASE },
+  { id: 'nvidia', name: 'NVIDIA Build', base: NV.NV_BASE },
   { id: 'kiro', name: 'Kiro (kiro.dev)', base: KR.KR_BASE },
   { id: 'antigravity', name: 'Antigravity (Google)', base: AG.AG_BASE },
   { id: 'zcode', name: 'Z Code (z.ai)', base: ZC.ZC_BASE },
@@ -81,7 +83,7 @@ const hostOf = b => { try { return new URL(b).hostname.toLowerCase(); } catch { 
 const isLocal = b => /^(localhost|127\.\d+\.\d+\.\d+|\[?::1\]?|0\.0\.0\.0|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|[\w-]+\.local|host\.docker\.internal)$/.test(hostOf(b));
 const provsOf = S => S.provs && typeof S.provs === 'object' && !Array.isArray(S.provs) ? S.provs : {};
 const known = base => PROVIDERS.find(p => p.base === base) || PROVIDERS.find(p => p.id === 'qwen' && isQwen(base)) || PROVIDERS.find(p => p.id === 'deepseek' && isDeepSeek(base))
-  || PROVIDERS.find(p => p.id === 'kiro' && KR.isKiro(base)) || PROVIDERS.find(p => p.id === 'antigravity' && AG.isAntigravity(base)) || PROVIDERS.find(p => p.id === 'zcode' && ZC.isZcode(base)) || PROVIDERS.find(p => p.id === 'deepseek-api' && DSA.isDsApi(base)) || PROVIDERS.find(p => p.id === 'coarena' && CO.isCoarena(base));
+  || PROVIDERS.find(p => p.id === 'kiro' && KR.isKiro(base)) || PROVIDERS.find(p => p.id === 'antigravity' && AG.isAntigravity(base)) || PROVIDERS.find(p => p.id === 'zcode' && ZC.isZcode(base)) || PROVIDERS.find(p => p.id === 'deepseek-api' && DSA.isDsApi(base)) || PROVIDERS.find(p => p.id === 'nvidia' && NV.isNvidia(base)) || PROVIDERS.find(p => p.id === 'coarena' && CO.isCoarena(base));
 /* провайдер по адресу: известный — со своим id и именем, свой — «custom:хост» */
 export function provOf(base) {
   base = normBase(base);
@@ -265,7 +267,8 @@ export async function runSubagent(chat, a, sig, { friendly = e => e.message, pro
       return { ...P, base, key: keyOf(P, base), model, stepLimit: false,
         sys: SUB_SYS + (typeof a.role_prompt === 'string' && a.role_prompt.trim() ? '\nТвоя специализация: ' + a.role_prompt.trim().slice(0, 4000) : ''),
         /* DeepSeek API думает по умолчанию — субагенту на нём (не как у главного) размышление тоже включено */
-        think: same ? P.think : DSA.isDsApi(base), effort: same ? P.effort : '' };
+        /* NVIDIA — как у модели по умолчанию (null): большинство думает само, а как выключать — у каждой своё */
+        think: same ? P.think : DSA.isDsApi(base) ? true : NV.isNvidia(base) ? null : false, effort: same ? P.effort : '' };
     },
     /* наружу — только файл для пользователя (карточка в чате и Telegram); остальное — во внутренний журнал */
     emit(ev, ...x) { return ev === 'file' ? chat.emit(ev, ...x) : false; },
