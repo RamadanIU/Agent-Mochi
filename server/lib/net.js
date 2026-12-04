@@ -11,6 +11,27 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pfetch, curlProxy } from './proxy.js';
+import { CFG } from './config.js';
+
+/* «тишина» ответа модели: poke() — пришли данные. Через 3 минуты тишины — один раз onLong (сказать пользователю, что
+   модель всё ещё работает), через CFG.modelIdleMin минут — обрыв (signal), если не выключен. fired() — оборвали по тишине.
+   Тишина — не повод перезапускать запрос: модель, которая долго пишет большой ответ, начала бы его заново и снова молчала бы */
+export const IDLE_NOTE_MS = 180e3;
+export const idleMin = () => CFG.modelIdleMin;
+export const idleMs = () => CFG.modelIdleMin * 60e3;
+export const dur = ms => ms >= 60e3 ? Math.round(ms / 60e3) + ' мин' : Math.round(ms / 1000) + ' с';
+export function silence({ onLong, ms = CFG.modelIdleMin * 60e3, noteMs = ms > 0 ? Math.min(IDLE_NOTE_MS, ms / 2) : IDLE_NOTE_MS } = {}) {
+  const ac = new AbortController();
+  let t1 = null, t2 = null, told = false;
+  const arm = () => {
+    clearTimeout(t1); clearTimeout(t2);
+    if (onLong && !told) t1 = setTimeout(() => { told = true; try { onLong(dur(noteMs)); } catch {} }, noteMs);
+    if (ms > 0) t2 = setTimeout(() => ac.abort(), ms);
+  };
+  arm();
+  return { signal: ac.signal, poke: arm, fired: () => ac.signal.aborted, stop: () => { clearTimeout(t1); clearTimeout(t2); } };
+}
+export const idleText = who => (who || 'Модель') + ' молчала ' + dur(CFG.modelIdleMin * 60e3) + ' — похоже, связь оборвалась. Нажми «Повторить» (ждать дольше — настройка PERSONALCOMPUTER_MODEL_IDLE_MIN на сервере).';
 
 export const netFetch = (url, init = {}, kind) => pfetch(url, init, kind);
 

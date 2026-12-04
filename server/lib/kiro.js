@@ -20,7 +20,7 @@
    reasoning.effort, у остальных Claude — договорённость Kiro <thinking_mode> (модель пишет <thinking>…</thinking>
    в начале ответа, мы отделяем это от ответа). */
 import crypto from 'node:crypto';
-import { apiFetch } from './net.js';
+import { apiFetch, idleMs, idleText } from './net.js';
 import { seal, unseal, rid } from './store.js';
 
 export const KR_BASE = 'https://kiro.dev';
@@ -651,8 +651,8 @@ export async function turn({ token, auth, model, sys, tools = [], msgs = [], thi
     const body = build({ sys, msgs, tools, model, think, effort, conv, auth, shrink, extra });
     /* тишина дольше 3 минут — Kiro завис */
     const idle = new AbortController();
-    let it = setTimeout(() => idle.abort(), 180e3);
-    const poke = () => { clearTimeout(it); it = setTimeout(() => idle.abort(), 180e3); };
+    let it = idleMs() ? setTimeout(() => idle.abort(), idleMs()) : null;
+    const poke = () => { clearTimeout(it); if (idleMs()) it = setTimeout(() => idle.abort(), idleMs()); };
     const sig = signal ? AbortSignal.any([signal, idle.signal]) : idle.signal;
     let streamed = false;
     try {
@@ -685,12 +685,12 @@ export async function turn({ token, auth, model, sys, tools = [], msgs = [], thi
         }
       }
       const net = !e.human && (e instanceof TypeError || idle.signal.aborted || e.name === 'AbortError');
-      if ((net || e.retry) && !streamed && tries < 3) {
+      if (((net && !idle.signal.aborted) || e.retry) && !streamed && tries < 3) {
         await sleep((e.wait ? [5000, 15000, 30000] : [2000, 8000, 20000])[tries++], signal);
         if (signal?.aborted) throw signal.reason;
         continue;
       }
-      if (net) throw E(idle.signal.aborted ? 'Kiro не отвечает уже 3 минуты. Нажми «Повторить».' : netHuman(e), { detail: '' });
+      if (net) throw E(idle.signal.aborted ? idleText('Kiro') : netHuman(e), { detail: '' });
       throw e;
     } finally { clearTimeout(it); }
   }

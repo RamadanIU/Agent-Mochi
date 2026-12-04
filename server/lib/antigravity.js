@@ -21,7 +21,7 @@
    в следующих шагах: Claude без них не продолжит цепочку инструментов, Gemini 3 — не примет свои же вызовы. */
 import crypto from 'node:crypto';
 import http from 'node:http';
-import { apiFetch } from './net.js';
+import { apiFetch, idleMs, idleText } from './net.js';
 import { seal, unseal, rid } from './store.js';
 import { cleanSchema as jsonSchema, plainSchema, thinkSplit } from './kiro.js';
 
@@ -763,8 +763,8 @@ export async function turn({ token, auth, model, sys, tools = [], msgs = [], eff
     const { body, names, fixes: fx, thinking, claude } = build({ sys, msgs, tools, model, effort, conv, auth, shrink, sigs, extra });
     /* тишина дольше 3 минут — Google завис */
     const idle = new AbortController();
-    let it = setTimeout(() => idle.abort(), 180e3);
-    const poke = () => { clearTimeout(it); it = setTimeout(() => idle.abort(), 180e3); };
+    let it = idleMs() ? setTimeout(() => idle.abort(), idleMs()) : null;
+    const poke = () => { clearTimeout(it); if (idleMs()) it = setTimeout(() => idle.abort(), idleMs()); };
     const sig = signal ? AbortSignal.any([signal, idle.signal]) : idle.signal;
     let streamed = false;
     try {
@@ -811,14 +811,14 @@ export async function turn({ token, auth, model, sys, tools = [], msgs = [], eff
         }
       }
       const net = !e.human && (e instanceof TypeError || idle.signal.aborted || e.name === 'AbortError');
-      if ((net || e.retry) && !streamed && tries < 3) {
+      if (((net && !idle.signal.aborted) || e.retry) && !streamed && tries < 3) {
         const w = e.waitMs ? Math.min(e.waitMs + 500, 66000) : (e.wait ? [5000, 15000, 30000] : [2000, 8000, 20000])[tries];
         tries++;
         await sleep(w, signal);
         if (signal?.aborted) throw signal.reason;
         continue;
       }
-      if (net) throw E(idle.signal.aborted ? 'Antigravity не отвечает уже 3 минуты. Нажми «Повторить».' : netHuman(e), { detail: '' });
+      if (net) throw E(idle.signal.aborted ? idleText('Antigravity') : netHuman(e), { detail: '' });
       throw e;
     } finally { clearTimeout(it); }
   }

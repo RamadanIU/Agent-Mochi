@@ -28,7 +28,7 @@
    человек проходит слайдер в окне приложения (webcheck.js — настоящая страница в браузере на сервере), cookies
    переходят сюда — и запрос повторяется. Слайдер Personal Computer сам не двигает. */
 import crypto from 'node:crypto';
-import { apiFetch } from './net.js';
+import { apiFetch, idleMs as idleDef, idleText } from './net.js';
 import * as W from './webid.js';
 import { callParser, wrapInstr, freshContent, render, anchorOf, names, sysHash, clip, NUDGE, dayOf, attach as attachFiles } from './webchat.js';
 export { callParser, renderCall, renderResult, toolPrompt, anchorOf } from './webchat.js';
@@ -387,7 +387,7 @@ export const calm = W.calm;
 
 /* ---------- шаг агента ----------
    hist — история чата (с метками _qw), sys и tools — как для обычной модели. → { text, calls, used, qw } */
-export async function turn({ key, st, save, model, think, sys, tools, hist, signal, onText, getFiles, idleMs = 180000 }) {
+export async function turn({ key, st, save, model, think, sys, tools, hist, signal, onText, getFiles, idleMs = idleDef() }) {
   const token = parseToken(key);
   if (!token) throw qErr('Вставь токен Qwen в настройках → Модель — без него модель не ответит.', { status: 401 });
   if (!model) throw qErr('Выбери модель Qwen в настройках → Модель.', { status: 400 });
@@ -420,8 +420,8 @@ export async function turn({ key, st, save, model, think, sys, tools, hist, sign
     content += att.note;
     /* «тишина» дольше idleMs — модель зависла */
     const idle = new AbortController();
-    let it = setTimeout(() => idle.abort(), idleMs);
-    const poke = () => { clearTimeout(it); it = setTimeout(() => idle.abort(), idleMs); };
+    let it = idleMs > 0 ? setTimeout(() => idle.abort(), idleMs) : null;
+    const poke = () => { clearTimeout(it); if (idleMs > 0) it = setTimeout(() => idle.abort(), idleMs); };
     const sig = AbortSignal.any([signal, idle.signal]);
     const P = callParser(s => { shown = true; onText?.(s); });
     try {
@@ -432,9 +432,9 @@ export async function turn({ key, st, save, model, think, sys, tools, hist, sign
       return { text, calls, used: r.used, qw: r.responseId ? { c: r.chatId || chatId, r: r.responseId, a: acct, h, d: day } : null };
     } catch (e) {
       if (signal.aborted) throw e;
-      if (idle.signal.aborted) e = qErr('Qwen не отвечает уже ' + Math.round(idleMs / 60000) + ' мин. Нажми «Повторить».', { net: true });
+      if (idle.signal.aborted) e = qErr(idleText('Qwen'), { idle: true });
       /* продолжить старый чат не вышло (его удалили на сайте, ветка битая) — новый чат со всей перепиской */
-      if (an && !shown && !e.net && !e.waf && !e.captcha && e.status !== 401 && e.status !== 429 && !fresh) { fresh = true; continue; }
+      if (an && !shown && !e.net && !e.idle && !e.waf && !e.captcha && e.status !== 401 && e.status !== 429 && !fresh) { fresh = true; continue; }
       /* сеть или перегрузка: ещё раз, пока пользователь ничего не увидел */
       if (!shown && attempt < 2 && (e.net || e.status >= 500)) { await new Promise(ok => setTimeout(ok, [3000, 10000][attempt])); if (signal.aborted) throw e; continue; }
       throw e;
