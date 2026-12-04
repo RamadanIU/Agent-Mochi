@@ -176,6 +176,55 @@ dialog.dsw.nob{width:min(640px,calc(100% - 24px));height:fit-content}.dsw.nob .d
 #sah::before{content:"";flex:none;width:8px;height:8px;background:var(--mut)}
 #sah[data-s=ok]::before{background:var(--ok)}#sah[data-s=err]::before{background:var(--err)}#sah[data-s=wait]::before{background:var(--acc);animation:blk .5s steps(1) infinite}
 #sah[data-s=err]{color:color-mix(in srgb,var(--err) 55%,var(--fg))}
+/* окно выбора модели (Настройки → Модель: кнопка «Список» у поля и у субагента). Только токены темы; «Современная» — в theme-modern.css */
+:root{--mp-find:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 9' shape-rendering='crispEdges'%3E%3Cpath fill='%23000' d='M2 0h3v1H2zM1 1h1v1H1zM5 1h1v1H5zM0 2h1v3H0zM6 2h1v3H6zM1 5h1v1H1zM5 5h1v1H5zM2 6h3v1H2zM6 6h1v1H6zM7 7h1v1H7zM8 8h1v1H8z'/%3E%3C/svg%3E");
+--mp-list:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 7' shape-rendering='crispEdges'%3E%3Cpath fill='%23000' d='M0 0h2v1H0zM3 0h6v1H3zM0 3h2v1H0zM3 3h6v1H3zM0 6h2v1H0zM3 6h6v1H3z'/%3E%3C/svg%3E")}
+.mpo{flex:none;display:flex;align-items:center;gap:8px;height:38px;margin:0 2px 0 0;padding:0 12px;background:var(--bg);color:var(--ink);font:7px/1 var(--pf);text-transform:none;box-shadow:var(--sh2),var(--bev2)}
+.mpo .pi{width:14px;height:10px;--ico:var(--mp-list)}.mpo:active{transform:translateY(2px)}
+@media(max-width:379px){.mpo{padding:0 10px}.mpo span{display:none}}
+.mpb{display:block;width:calc(100% - 4px);margin:9px 2px 0;padding:8px 36px 7px 12px;background:var(--bg) var(--arr) no-repeat right 12px center/14px 8px;color:var(--fg);text-align:left;text-transform:none;box-shadow:var(--sh2),var(--sunk)}
+.mpb:focus-visible{outline:none;box-shadow:var(--sh2a),var(--sunk),0 0 0 5px color-mix(in srgb,var(--acc) 20%,transparent)}
+.mpb-n,.mpb-s{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mpb-n{font:20px/1.2 var(--vt)}.mpb-s{margin-top:2px;color:var(--mut);font:17px/1.1 var(--mono)}.mpb-s:empty{display:none}
+dialog.mp{max-width:560px;height:min(680px,88dvh)}
+.mp-top{flex:none;padding:12px 16px 14px;background:var(--card);border-bottom:4px solid var(--ink)}
+.mp-ph{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:22px}
+.mp-pv{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mut);font:8px/1.5 var(--pf)}
+#mp-rf{flex:none;display:inline-flex;align-items:center;gap:7px}#mp-rf[hidden]{display:none}
+#mp-rf .pi{width:10px;height:10px;--ico:var(--j-reset)}
+.mp-q{display:flex;align-items:center;gap:10px;margin:10px 4px 0;padding:0 10px;background:var(--bg);box-shadow:var(--sh2),var(--sunk);transition:box-shadow .25s var(--ez)}
+.mp-q:focus-within{box-shadow:var(--sh2a),var(--sunk),0 0 0 5px color-mix(in srgb,var(--acc) 20%,transparent)}
+.mp-q>.pi{width:14px;height:14px;color:var(--mut);--ico:var(--mp-find)}
+.mp-q input{flex:1;min-width:0;padding:11px 0 10px;border:0;outline:none;background:transparent;color:var(--fg);font:21px/1.1 var(--mono)}
+#mp-qx{flex:none;width:24px;height:24px;display:flex;align-items:center;justify-content:center;color:var(--mut)}#mp-qx[hidden]{display:none}
+#mp-qx .pi{width:10px;height:10px;--ico:var(--i-x)}
+.mp-fl{display:flex;flex-wrap:wrap;gap:10px;margin:14px 4px 2px}.mp-fl[hidden]{display:none}
+.mp-f{display:inline-flex;align-items:center;gap:7px;padding:8px 10px 7px;background:var(--bg);color:var(--mut);font:7px/1 var(--pf);text-transform:none;box-shadow:var(--sh2)}
+.mp-f b{font-weight:400;opacity:.65}.mp-f[aria-pressed=true]{background:var(--acc);color:var(--onacc)}
+.mp-l{flex:1 1 auto;min-height:0;position:relative;overflow-y:auto;overscroll-behavior:contain;background:var(--card);outline:none}
+.mp-g{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 16px 7px;background:var(--bg);color:var(--mut);font:7px/1.3 var(--pf);border-bottom:2px solid var(--line)}
+.mp-g span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mp-g b{flex:none;font-weight:400;color:var(--acc)}
+.mp-o{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 16px;gap:4px 10px;padding:10px 16px 10px 20px;cursor:pointer;border-bottom:2px dashed var(--line);scroll-margin-top:32px}
+.mp-o.on{background:var(--bg)}.mp-o.on::before{content:"";position:absolute;left:0;top:0;bottom:0;width:6px;background:var(--acc)}
+.mp-t{grid-column:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg);font:21px/1.15 var(--vt)}
+.mp-t.id{font:20px/1.15 var(--mono)}.mp-o.pin .mp-t{white-space:normal}
+.mp-ck{grid-column:2;grid-row:1;align-self:center;width:16px;height:12px;visibility:hidden;background:var(--acc);-webkit-mask:var(--j-check) center/contain no-repeat;mask:var(--j-check) center/contain no-repeat}
+.mp-o[aria-selected=true] .mp-ck{visibility:visible}.mp-o[aria-selected=true] .mp-t{color:var(--acc)}
+.mp-s{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-width:0}
+.mp-i{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mut);font:17px/1.1 var(--mono)}
+.mp-b{flex:none;padding:4px 6px 3px;background:var(--bg);color:var(--mut);font:6px/1.2 var(--pf);box-shadow:0 0 0 2px var(--line)}
+.mp-o.on .mp-b{background:var(--card)}
+.mp-b.free{color:var(--ok);box-shadow:0 0 0 2px color-mix(in srgb,var(--ok) 45%,transparent)}
+.mp-b.rec{color:var(--acc);box-shadow:0 0 0 2px color-mix(in srgb,var(--acc) 45%,transparent)}
+.mp-b.warn{color:var(--err);box-shadow:0 0 0 2px color-mix(in srgb,var(--err) 45%,transparent)}
+.mp-c .mp-t{color:var(--mut)}.mp-c.only .mp-t{color:var(--acc)}
+.mp-l mark{background:color-mix(in srgb,var(--acc) 28%,transparent);color:inherit}
+.mp-e,.mp-more{padding:22px 20px;color:var(--mut);font:8px/1.9 var(--pf);text-align:center}.mp-more{padding:12px 16px;font-size:7px}
+.mp-ft{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));border-top:4px solid var(--ink);background:var(--card);color:var(--mut);font:7px/1.5 var(--pf)}
+@media(hover:none){.mp-kb{display:none}}
+.mp[data-busy] .mp-l{opacity:.5}.mp[data-busy] #mp-rf .pi{animation:mpsp .8s steps(8) infinite}
+@keyframes mpsp{to{transform:rotate(360deg)}}
+@media(hover:hover){.mp-o:hover:not(.on){background:var(--bg)}.mp-f:hover{color:var(--acc)}.mp-f[aria-pressed=true]:hover{color:var(--onacc)}.mpo:hover{color:var(--acc)}.mpb:hover{box-shadow:var(--sh2a),var(--sunk)}}
 `;
 document.head.append(css);
 
@@ -725,11 +774,11 @@ const saG = document.createElement('div');
 saG.className = 'grp'; saG.dataset.i = 'sub';
 saG.innerHTML = `<h3 class="gh">Субагенты</h3>
 <label class="f">Провайдер по умолчанию<select id="sa-prov"></select></label>
-<label class="f">Модель по умолчанию<select id="sa-model"></select></label><small id="sah" role="status"></small>
+<div class="f"><span id="sa-ml">Модель по умолчанию</span><button class="mpb" id="sa-pick" type="button" aria-haspopup="dialog" aria-labelledby="sa-ml sa-pick"><span class="mpb-n"></span><span class="mpb-s"></span></button></div><select id="sa-model" hidden></select><small id="sah" role="status"></small>
 <button class="wl" id="sa-ref" type="button">Обновить список моделей</button>
 <label class="f">Шагов у субагента, не больше<input id="sa-steps" type="number" min="1" max="500" step="1" inputmode="numeric"></label>`;
 $('#p-ai .grp[data-i=steps]').after(saG);
-let saT = 0;
+let saT = 0, saList = [];
 const saH = (t, st) => { const h = $('#sah'); h.textContent = t || ''; if (st) h.dataset.s = st; else delete h.dataset.s; };
 const saKeep = r => { if (srvSet && r) Object.assign(srvSet, { subProvider: r.subProvider || '', subModel: r.subModel || '', subMaxSteps: r.subMaxSteps }); };
 async function saLoad() {
@@ -748,10 +797,10 @@ async function saLoad() {
 /* модели выбранного провайдера («как у главного» — модели главного) */
 async function saModels(refresh) {
   const S = srvSet || {}, base = $('#sa-prov').value, sel = $('#sa-model'), cur = S.subModel || '', t = ++saT;
-  sel.textContent = '';
+  sel.textContent = ''; saList = [];
   sel.add(new Option(base ? 'По умолчанию у провайдера' : 'Как у главного агента' + (S.model ? ' (' + S.model + ')' : ''), ''));
   if (cur) sel.add(new Option(cur, cur));
-  sel.value = cur;
+  sel.value = cur; saSync();
   saH('Загружаю модели…', 'wait');
   let r;
   try { r = await api('api/subagent?provider=' + encodeURIComponent(base || S.base || '') + (refresh ? '&refresh=1' : '')); }
@@ -761,7 +810,7 @@ async function saModels(refresh) {
   if (!p) { saH(r.error || 'Провайдер не найден', 'err'); return; }
   if (base && p.saved_model) sel.options[0].text = 'По умолчанию у провайдера (' + p.saved_model + ')';
   for (const m of p.models) if (m.id !== cur) sel.add(new Option(m.name && m.name !== m.id ? m.name + ' · ' + m.id : m.id, m.id));
-  sel.value = cur;
+  sel.value = cur; saList = p.models; saSync();
   if (!p.available) saH(p.name + ': ' + p.reason, 'err');
   else if (p.models_error) saH('Список моделей не пришёл: ' + p.models_error, 'err');
   else saH(plural(p.models_total || p.models.length, 'модель', 'модели', 'моделей') + ' · субагент возьмёт настройки со следующего вызова', 'ok');
@@ -772,6 +821,24 @@ async function saSave(body) {
 }
 $('#sa-prov').onchange = async () => { if (await saSave({ subProvider: $('#sa-prov').value, subModel: '' })) saModels(); };
 $('#sa-model').onchange = () => saSave({ subModel: $('#sa-model').value });
+/* выбранная модель — на кнопке: имя и id (select спрятан, он хранит значение и ждёт списка) */
+function saSync() {
+  const sel = $('#sa-model'), b = $('#sa-pick'), v = sel.value, m = saList.find(x => x.id === v);
+  b.querySelector('.mpb-n').textContent = v ? (m && m.name) || v : sel.options[0] ? sel.options[0].text : '';
+  b.querySelector('.mpb-s').textContent = v && m && m.name && m.name !== v ? v : '';
+}
+$('#sa-pick').onclick = () => mpOpen({
+  title: 'Модель субагента', sub: ($('#sa-prov').selectedOptions[0]?.text || '').replace(/ ✓$/, ''),
+  items: () => {
+    const sel = $('#sa-model'), cur = sel.value, d = sel.options[0], out = [{ id: '', name: d ? d.text : 'По умолчанию', pinned: true }];
+    if (cur && !saList.some(m => m.id === cur)) out.push({ id: cur, name: cur });
+    for (const m of saList) out.push(mpSubItem(m));
+    return out;
+  },
+  value: () => $('#sa-model').value, refresh: () => saModels(true),
+  empty: 'Моделей нет: провайдер не настроен или не прислал список. Нажми «Обновить».',
+  onPick: id => { const sel = $('#sa-model'); if (![...sel.options].some(x => x.value === id)) sel.add(new Option(id, id)); sel.value = id; saSync(); sel.dispatchEvent(new Event('change')); }
+});
 $('#sa-ref').onclick = () => saModels(true);
 $('#sa-steps').onchange = () => {
   const n = Math.round(+$('#sa-steps').value);
@@ -821,7 +888,6 @@ function qwThink() {
   if (isAg($('#c-base').value)) { coEffort(); agHint(); }
 }
 mi().addEventListener('input', qwThink); mi().addEventListener('change', qwThink);
-$('#ml').addEventListener('click', () => setTimeout(qwThink));
 /* Coarena: уровни размышления выбранной модели (из /models сайта) — список под моделью следует за ней */
 let coInfo = {};
 window.coNames = { none: 'Без размышлений', minimal: 'Минимальный', low: 'Низкий', medium: 'Средний', high: 'Высокий', xhigh: 'Очень высокий', max: 'Максимальный' };
@@ -854,7 +920,6 @@ window.coEffort = () => {
 $('#c-effort').onchange = () => { effortVal = $('#c-effort').value; };
 $('#c-think').addEventListener('change', () => { if (isKr($('#c-base').value)) coEffort(); });
 mi().addEventListener('input', () => coEffort()); mi().addEventListener('change', () => coEffort());
-$('#ml').addEventListener('click', () => setTimeout(coEffort));
 
 /* ---------- карточка аккаунта Qwen / DeepSeek ----------
    s: none — не подключён, wait — проверяю, ok — подключён, bad — не подошло. Вместо полотна текста —
@@ -993,7 +1058,7 @@ loadModels = async function () {
       const r = await post('api/models', { base, key }); if (t !== mt) return;
       mdl = r.models.slice(); coInfo = Object.fromEntries((r.info || []).map(m => [m.id, m]));
       const L = r.limits, usd = x => '$' + (Math.round(x * 100) / 100);
-      h.textContent = 'Моделей: ' + mdl.length + '. нажми на поле, чтобы выбрать' + (L ? '. Ключ подходит' + (L.usd != null && L.used != null ? ' · сегодня потрачено ' + usd(L.used) + ' из ' + usd(L.usd) : '') : '');
+      h.textContent = 'Моделей: ' + mdl.length + '. Выбери из списка — кнопка справа от поля' + (L ? '. Ключ подходит' + (L.usd != null && L.used != null ? ' · сегодня потрачено ' + usd(L.used) + ' из ' + usd(L.usd) : '') : '');
       if (r.needKey) { h.textContent += '. Вставь ключ coa_… с coarena.ai/account/api'; delete h.dataset.s; } else h.dataset.s = 'ok';
       const cur = mi().value.trim(); if (mdl.length && (!cur || !mdl.includes(cur))) mi().value = mdl.find(x => /sonnet/.test(x)) || mdl[0];
       provNew = false; coEffort();
@@ -1004,7 +1069,7 @@ loadModels = async function () {
     const { models: ids, free, needKey } = await post('api/models', { base, key }); if (t !== mt) return;
     const f = ids.filter(x => !/embed|whisper|tts|dall-e|moderation|image|audio|realtime|transcribe/i.test(x));
     mdl = [...new Set(f.length ? f : ids)].sort();
-    h.textContent = (mdl.length ? 'Связь есть, моделей: ' + mdl.length + '. нажми на поле, чтобы выбрать' : 'Связь есть') + (free ? '. ' + freeNote(free) : ''); h.dataset.s = 'ok';
+    h.textContent = (mdl.length ? 'Связь есть, моделей: ' + mdl.length + '. Выбери из списка — кнопка справа от поля' : 'Связь есть') + (free ? '. ' + freeNote(free) : ''); h.dataset.s = 'ok';
     /* /models у OpenRouter и Ollama Cloud отвечает и без ключа, а модель без него — нет */
     if (needKey) { h.textContent += '. Вставь API ключ — без него модель не ответит'; delete h.dataset.s; }
     const cur = mi().value.trim(); if (mdl.length && (!cur || (cur === DEF.model && !mdl.includes(cur)) || (provNew && !mdl.includes(cur)) || (free && !isFree(cur)))) mi().value = pickModel(mdl);
@@ -1100,11 +1165,6 @@ function krCredits(c) {
 }
 /* модели Kiro: в списке — имя и расход кредитов, под полем — что выбрано */
 const krRate = m => m.rate == null ? '' : m.rate === 0 ? 'бесплатно' : '×' + krNum(m.rate);
-window.mdlLabel = x => {
-  const b = $('#c-base').value, m = qwInfo[x];
-  if (isAg(b)) return m ? m.name + (m.q == null ? '' : m.q <= 0 ? ' · лимит исчерпан' : ' · ' + Math.round(m.q * 100) + '%') : '';
-  if (!isKr(b)) return ''; return m ? m.name + (krRate(m) ? ' · ' + krRate(m) : '') : '';
-};
 function krHint() {
   const m = qwInfoOf(), h = $('#mh');
   if (!isKr($('#c-base').value) || h.dataset.s === 'err') return;
@@ -1404,8 +1464,6 @@ loadModels = async function () {
     zcResume(false);
   }
 };
-const mdlLabel1 = mdlLabel;
-window.mdlLabel = x => { if (!isZc($('#c-base').value)) return mdlLabel1(x); const m = qwInfo[x]; return m ? m.name + (m.free ? ' · бесплатно' : '') : ''; };
 /* под полем модели: имя, картинки, размышление, контекст */
 function zcHint() {
   const m = qwInfoOf(), h = $('#mh');
@@ -1504,8 +1562,6 @@ function daHint(fresh) {
 }
 mi().addEventListener('input', () => { if (isDa($('#c-base').value)) { if ($('#mh').dataset.s !== 'wait') delete $('#mh').dataset.s; daHint(); daEffort(); } });
 mi().addEventListener('change', () => { if (isDa($('#c-base').value)) { daHint(); daEffort(); } });
-const mdlLabel2 = window.mdlLabel;
-window.mdlLabel = x => { if (!isDa($('#c-base').value)) return mdlLabel2(x); const m = daInfo[x]; return m ? m.name + (m.img ? ' · картинки' : '') + (m.ctx ? ' · ' + ctxText(m.ctx).replace('контекст ', '') : '') : ''; };
 /* справка под «?» у DeepSeek API */
 const helpOf2 = helpOf;
 helpOf = function (k) {
@@ -1576,9 +1632,7 @@ function nvHint(fresh) {
 }
 const nvSync = () => { if (nvOn()) { nvHint(); nvEffort(); } };
 mi().addEventListener('input', () => { if (nvOn() && $('#mh').dataset.s !== 'wait') delete $('#mh').dataset.s; nvSync(); });
-mi().addEventListener('change', nvSync); $('#ml').addEventListener('click', () => setTimeout(nvSync));
-const mdlLabel3 = window.mdlLabel;
-window.mdlLabel = x => { if (!nvOn()) return mdlLabel3(x); const m = nvInfo[x]; return m ? [m.name, m.img && 'картинки', m.tools === false && 'без инструментов', m.think && 'размышляет', nvCtx(m.ctx)].filter(Boolean).join(' · ') : ''; };
+mi().addEventListener('change', nvSync);
 const helpOf3 = helpOf;
 helpOf = function (k) {
   if (!nvOn()) return helpOf3(k);
@@ -1588,6 +1642,179 @@ helpOf = function (k) {
   if (k === 'vis') return { t: 'Показывать файлы модели', h: '<p>Картинки уходят прямо в модель, если она их видит (пометка «картинки»). PDF модели NVIDIA не принимают: файл лежит в inbox/, и Personal Computer прочтёт его сам.</p>' };
   return helpOf3(k);
 };
+/* ---------- Окно выбора модели ----------
+   Вместо выпадающего списка под полем — окно: поиск, фильтры («бесплатные», «картинки», «размышляют»), группы по владельцу
+   (meta/…, anthropic/…), у каждой модели — имя, id и пометки; клавиатура: ↑ ↓ Enter Esc. Одно окно на всё: поле «Модель» у
+   провайдера и «Модель по умолчанию» у субагентов. О провайдерах оно ничего не знает — получает готовые строки
+   {id, name, group, free, img, think, tools, ctx, …} и отдаёт выбранный id. Где разрешено (custom), можно взять и свой id,
+   которого нет в списке: строка «Использовать …» */
+const mpEl = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const mpCtx = n => n >= 1e6 ? (Math.round(n / 1048576 * 10) / 10).toLocaleString('ru-RU') + ' млн' : Math.round(n / 1024) + 'K';
+const mpRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const MP_MAX = 500, MP_FILTERS = [['free', 'Бесплатные'], ['img', 'Картинки'], ['think', 'Размышляют']];
+const mpS = { d: null, o: null, items: [], q: '', flt: new Set(), rows: [], act: -1, busy: false };
+/* пометки у модели: [вид, текст, подсказка] */
+function mpBadges(it) {
+  const b = [];
+  if (it.free) b.push(['free', 'бесплатно']);
+  if (it.rec) b.push(['rec', 'рекомендуем']);
+  if (it.img) b.push(['img', 'картинки', 'Видит картинки']);
+  if (it.think) b.push(['think', 'размышляет', 'Сначала думает, потом отвечает']);
+  if (it.tools === false) b.push(['warn', 'без инструментов', 'Не умеет вызывать инструменты — агенту не подойдёт']);
+  if (it.rate > 0) b.push(['rate', '×' + (+it.rate).toLocaleString('ru-RU'), 'Расход кредитов']);
+  if (it.q != null) b.push(it.q <= 0 ? ['warn', 'лимит исчерпан'] : ['rate', Math.round(it.q * 100) + '% лимита', 'Остаток лимита']);
+  if (it.ctx) b.push(['ctx', mpCtx(it.ctx), 'Контекст: ' + it.ctx.toLocaleString('ru-RU') + ' токенов']);
+  if (it.main) b.push(['rate', 'у главного агента']);
+  return b;
+}
+/* модели поля «Модель» — из ответа сервера: у Kiro, Antigravity, Z Code, Qwen, DeepSeek API, NVIDIA и Coarena есть умения, у остальных — одни id */
+function mpMainItems() {
+  const b = $('#c-base').value, info = isNv(b) ? nvInfo : isDa(b) ? daInfo : isCo(b) ? coInfo : webOf(b) ? qwInfo : {};
+  return mdl.map(id => {
+    const m = info[id] || {}, k = id.indexOf('/');
+    return { id, name: m.name || id, group: m.by || (k > 0 ? id.slice(0, k) : ''), free: m.free === true || m.rate === 0 || isFree(id), img: !!(m.img || m.vision),
+      think: !!(m.think || m.must), tools: m.tools, ctx: +m.ctx || 0, rate: m.rate, q: m.q, rec: !!m.rec };
+  });
+}
+/* модели субагента — как их видит агент (api/subagent): теги reasoning, vision, free, recommended, main-agent, limit-exhausted */
+function mpSubItem(m) {
+  const t = m.tags || [], k = m.id.indexOf('/');
+  return { id: m.id, name: m.name || m.id, group: k > 0 ? m.id.slice(0, k) : '', free: t.includes('free'), img: t.includes('vision'), think: t.includes('reasoning'),
+    tools: m.tool_calling === false ? false : undefined, ctx: +m.context || 0, rec: t.includes('recommended'), main: t.includes('main-agent'), q: t.includes('limit-exhausted') ? 0 : undefined };
+}
+const mpPrep = l => { for (const it of l) it.hay = (it.name + ' ' + it.id + ' ' + (it.group || '')).toLowerCase(); return l; };
+/* поиск: точное совпадение, потом «начинается с», потом «содержит»; при равенстве — порядок списка */
+const mpRank = (it, q) => { const id = it.id.toLowerCase(), nm = it.name.toLowerCase(); return id === q || nm === q ? 0 : id.startsWith(q) || nm.startsWith(q) || id.split('/').pop().startsWith(q) ? 1 : 2; };
+/* группы по владельцу — только когда они есть у большинства и их хотя бы две; без них (Kiro, OpenAI) — один список */
+function mpGroups(l) {
+  const named = l.filter(it => it.group);
+  if (l.length < 8 || new Set(named.map(it => it.group)).size < 2 || named.length < l.length / 2) return null;
+  const m = new Map(), rest = [];
+  for (const it of l) { if (!it.group) { rest.push(it); continue; } if (!m.has(it.group)) m.set(it.group, []); m.get(it.group).push(it); }
+  return [...m, ...(rest.length ? [['другие', rest]] : [])];
+}
+function mpHl(box, text, toks) {
+  if (!toks.length) { box.textContent = text; return; }
+  text.split(new RegExp('(' + toks.map(mpRe).join('|') + ')', 'gi')).forEach((s, i) => { if (s) box.append(i % 2 ? mpEl('mark', null, s) : document.createTextNode(s)); });
+}
+/* в группе владелец уже в заголовке — у «openai/gpt-4o» показываем «gpt-4o» (полный id — в подсказке) */
+function mpRow(it, i, cur, toks, short) {
+  const r = mpEl('div', 'mp-o' + (it.pinned ? ' pin' : '')); r.id = 'mp-o' + i; r.dataset.i = i; r.dataset.id = it.id; r.setAttribute('role', 'option');
+  r.setAttribute('aria-selected', it.id === cur ? 'true' : 'false');
+  const t = mpEl('div', 'mp-t' + (it.name === it.id ? ' id' : '')), cut = short && it.name === it.id && it.group && it.id.startsWith(it.group + '/') ? it.group.length + 1 : 0;
+  mpHl(t, it.name.slice(cut), toks); t.title = it.id || it.name;
+  const s = mpEl('div', 'mp-s');
+  if (it.id && it.name !== it.id) { const x = mpEl('span', 'mp-i'); mpHl(x, it.id, toks); s.append(x); }
+  for (const [k, txt, tip] of mpBadges(it)) { const bd = mpEl('span', 'mp-b ' + k, txt); if (tip) bd.title = tip; s.append(bd); }
+  r.append(t, mpEl('i', 'mp-ck'));
+  if (s.hasChildNodes()) r.append(s);
+  return r;
+}
+function mpAct(i, scroll = true) {
+  const rows = mpS.rows, q = $('#mp-q');
+  if (rows[mpS.act]) rows[mpS.act].classList.remove('on');
+  mpS.act = rows.length ? Math.max(0, Math.min(rows.length - 1, i)) : -1;
+  const r = rows[mpS.act];
+  if (r) { r.classList.add('on'); q.setAttribute('aria-activedescendant', r.id); if (scroll) r.scrollIntoView({ block: 'nearest' }); } else q.removeAttribute('aria-activedescendant');
+}
+function mpChips() {
+  const box = $('#mp-fl'), all = mpS.items; box.textContent = '';
+  for (const [k, label] of MP_FILTERS) {
+    const n = all.filter(it => it[k]).length;
+    if (!n || n === all.length) { mpS.flt.delete(k); continue; }
+    const b = mpEl('button', 'mp-f'); b.type = 'button'; b.dataset.k = k; b.setAttribute('aria-pressed', mpS.flt.has(k));
+    b.append(label, mpEl('b', null, String(n))); box.append(b);
+  }
+  box.hidden = !box.children.length;
+}
+function mpRender(first) {
+  const o = mpS.o, list = $('#mp-l'), cur = o.value(), q = mpS.q.trim(), toks = q.toLowerCase().split(/\s+/).filter(Boolean), all = mpS.items;
+  let v = all.filter(it => (it.pinned && !toks.length || [...mpS.flt].every(k => it[k])) && toks.every(t => it.hay.includes(t)));
+  if (toks.length) { const ql = toks.join(' '); v = v.map((it, n) => [mpRank(it, ql), n, it]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]); }
+  const cut = v.length > MP_MAX, shown = cut ? v.slice(0, MP_MAX) : v, frag = document.createDocumentFragment(), rows = [];
+  const pin = toks.length ? [] : shown.filter(it => it.pinned), rest = toks.length ? shown : shown.filter(it => !it.pinned), gs = toks.length ? null : mpGroups(rest);
+  const put = it => { const r = mpRow(it, rows.length, cur, toks, !!gs); rows.push(r); frag.append(r); };
+  pin.forEach(put);
+  if (gs) for (const [g, l] of gs) { const h = mpEl('div', 'mp-g'); h.setAttribute('role', 'presentation'); h.append(mpEl('span', null, g), mpEl('b', null, String(l.length))); frag.append(h); l.forEach(put); }
+  else rest.forEach(put);
+  if (cut) frag.append(mpEl('div', 'mp-more', 'Показаны первые ' + MP_MAX + ' из ' + v.length + ' — уточни поиск'));
+  if (!v.length) frag.append(mpEl('div', 'mp-e', all.length ? 'Ничего не найдено' + (mpS.flt.size ? ' — сними фильтры' : '') : o.empty || 'Список пуст'));
+  /* своё имя: то, что набрано, но такой модели в списке нет */
+  if (o.custom && q && !all.some(it => it.id === q)) {
+    const r = mpEl('div', 'mp-o mp-c' + (v.length ? '' : ' only')); r.id = 'mp-o' + rows.length; r.dataset.i = rows.length; r.dataset.id = q; r.setAttribute('role', 'option'); r.setAttribute('aria-selected', 'false');
+    const s = mpEl('div', 'mp-s'); s.append(mpEl('span', 'mp-i', 'своё имя модели — подставлю как есть'));
+    r.append(mpEl('div', 'mp-t', 'Использовать «' + q + '»'), mpEl('i', 'mp-ck'), s); rows.push(r); frag.append(r);
+  }
+  list.textContent = ''; list.append(frag); mpS.rows = rows; mpS.act = -1;
+  const n = all.length; $('#mp-n').textContent = !n ? '' : v.length === n ? plural(n, 'модель', 'модели', 'моделей') : 'Найдено ' + v.length + ' из ' + n;
+  /* при открытии — к выбранной модели, по середине окна; при поиске — первый результат наверху */
+  const sel = first ? rows.findIndex(r => r.getAttribute('aria-selected') === 'true') : -1;
+  mpAct(sel >= 0 ? sel : 0, false);
+  list.scrollTop = sel >= 0 ? Math.max(0, rows[sel].offsetTop - (list.clientHeight - rows[sel].offsetHeight) / 2) : 0;
+}
+function mpPick(r) { if (!r) return; const id = r.dataset.id, o = mpS.o; mpS.d.close(); o.onPick(id); }
+function mpBuild() {
+  if (mpS.d) return mpS.d;
+  const d = document.createElement('dialog'); d.id = 'mp'; d.className = 'win mp'; d.setAttribute('aria-labelledby', 'mp-t');
+  d.innerHTML = `<div class="wbar"><button class="wx" id="mp-x" type="button" aria-label="Закрыть"><i class="pi"></i></button><b id="mp-t">Выбор модели</b><span></span></div>
+<div class="mp-top">
+  <div class="mp-ph"><span class="mp-pv" id="mp-pv"></span><button class="wl" id="mp-rf" type="button"><i class="pi"></i><span>Обновить список</span></button></div>
+  <label class="mp-q"><i class="pi" aria-hidden="true"></i><input id="mp-q" type="text" role="combobox" aria-expanded="true" aria-controls="mp-l" aria-autocomplete="list" aria-label="Найти модель" placeholder="Найти модель…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"><button id="mp-qx" type="button" aria-label="Очистить поиск" hidden><i class="pi"></i></button></label>
+  <div class="mp-fl" id="mp-fl" role="group" aria-label="Фильтры" hidden></div>
+</div>
+<div class="mp-l" id="mp-l" role="listbox" aria-label="Модели" tabindex="-1"></div>
+<div class="mp-ft"><span id="mp-n" role="status"></span><span class="mp-kb" aria-hidden="true">↑↓ — выбрать · Enter — готово · Esc — закрыть</span></div>`;
+  document.body.append(d); mpS.d = d;
+  const q = $('#mp-q'), list = $('#mp-l');
+  const find = v => { mpS.q = v; $('#mp-qx').hidden = !v; mpRender(); };
+  q.addEventListener('input', () => find(q.value));
+  $('#mp-qx').onclick = () => { q.value = ''; find(''); q.focus(); };
+  $('#mp-x').onclick = () => d.close();
+  d.addEventListener('click', e => { if (e.target === d) d.close(); });
+  d.addEventListener('close', () => { mpS.o = null; mpS.rows = []; });
+  $('#mp-fl').addEventListener('click', e => {
+    const b = e.target.closest('.mp-f'); if (!b) return;
+    const k = b.dataset.k, on = !mpS.flt.has(k); on ? mpS.flt.add(k) : mpS.flt.delete(k);
+    b.setAttribute('aria-pressed', on); mpRender();
+  });
+  list.addEventListener('click', e => mpPick(e.target.closest('.mp-o')));
+  list.addEventListener('pointermove', e => { const r = e.target.closest('.mp-o'); if (r && +r.dataset.i !== mpS.act) mpAct(+r.dataset.i, false); });
+  $('#mp-rf').onclick = async () => {
+    const o = mpS.o; if (mpS.busy || !o || !o.refresh) return;
+    mpS.busy = true; d.dataset.busy = '1';
+    try { await o.refresh(); } catch (e) { /* ошибку покажет само поле (#mh / #sah) */ }
+    mpS.busy = false; delete d.dataset.busy;
+    if (d.open && mpS.o === o) { mpS.items = mpPrep(o.items()); mpChips(); mpRender(); }
+  };
+  d.addEventListener('keydown', e => {
+    const k = e.key, step = k === 'ArrowDown' ? 1 : k === 'ArrowUp' ? -1 : k === 'PageDown' ? 8 : k === 'PageUp' ? -8 : 0;
+    if (step) { e.preventDefault(); mpAct(mpS.act + step); }
+    else if (k === 'Enter' && e.target === q) { e.preventDefault(); mpPick(mpS.rows[mpS.act]); }
+    else if (k === 'Escape' && mpS.q) { e.preventDefault(); q.value = ''; find(''); }
+  });
+  return d;
+}
+function mpOpen(o) {
+  const d = mpBuild();
+  if (d.open) return;
+  mpS.o = o; mpS.q = ''; mpS.flt.clear(); mpS.busy = false; delete d.dataset.busy;
+  mpS.items = mpPrep(o.items());
+  $('#mp-t').textContent = o.title || 'Выбор модели'; $('#mp-pv').textContent = o.sub || '';
+  $('#mp-rf').hidden = !o.refresh; $('#mp-q').value = ''; $('#mp-qx').hidden = true;
+  d.showModal();
+  mpChips(); mpRender(true);
+  /* мышь и клавиатура — сразу в поиск; на телефоне поиск не открываем: клавиатура закрыла бы половину списка */
+  (matchMedia('(hover:hover) and (pointer:fine)').matches ? $('#mp-q') : $('#mp-l')).focus({ preventScroll: true });
+}
+/* поле «Модель»: кнопка «Список» и стрелка вниз в поле — открыть окно; имя по-прежнему можно вписать руками */
+$('#c-mpick').onclick = () => mpOpen({
+  title: 'Модель', sub: (prov.options[prov.selectedIndex]?.text || '').replace(/ ✓$/, ''), custom: true,
+  items: mpMainItems, value: () => mi().value.trim(), refresh: () => loadModels(),
+  empty: 'Список моделей не пришёл. Проверь адрес и ключ — или впиши имя модели в поиск и нажми Enter.',
+  onPick: id => { mi().value = id; for (const t of ['input', 'change']) mi().dispatchEvent(new Event(t, { bubbles: true })); }
+});
+mi().addEventListener('keydown', e => { if (e.key === 'ArrowDown' && !e.altKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); $('#c-mpick').click(); } });
+
 /* ---------- окно проверки DeepSeek ----------
    Сайт попросил подтвердить, что ты не робот, или не узнал устройство при входе по паролю. Сервер открывает
    chat.deepseek.com в браузере на себе (тот же адрес и cookies, что у запросов модели), а здесь — живой экран этой
