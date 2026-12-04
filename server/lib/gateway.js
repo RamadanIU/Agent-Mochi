@@ -27,6 +27,7 @@ import * as AG from './antigravity.js';
 import * as ZC from './zcode.js';
 import * as CO from './coarena.js';
 import * as DSA from './dsapi.js';
+import * as NV from './nvidia.js';
 import { tokens } from './ext.js';
 
 const BODY_MAX = 64 * 2 ** 20, IMG_MAX = 20 * 2 ** 20;
@@ -103,7 +104,7 @@ export async function modelList(chat, k, { refresh = false } = {}) {
   const out = [], t = now();
   for (const p of r.providers || []) {
     if (!p.available || !allowed(k, p)) continue;
-    const thinkable = isQwen(p.base) || isDeepSeek(p.base) || KR.isKiro(p.base);
+    const thinkable = isQwen(p.base) || isDeepSeek(p.base) || KR.isKiro(p.base) || NV.isNvidia(p.base);
     for (const m of p.models || []) {
       const row = (id, extra) => ({ id: p.id + '/' + id, object: 'model', created: t, owned_by: p.id, name: m.name || m.id, provider: p.name,
         ...(m.context ? { context_length: m.context } : {}), ...(m.tool_calling != null ? { tool_calling: m.tool_calling } : {}), ...(m.tags ? { tags: m.tags } : {}), ...extra });
@@ -135,6 +136,8 @@ export async function resolveModel(chat, k, want) {
     const p = SA.findProvider(S, m.slice(0, i));
     if (p) {
       let model = m.slice(i + 1) || savedModel(S, p.base);
+      /* NVIDIA: у моделей свой владелец в id («nvidia/nemotron-…») — «nvidia/модель» без второго «/» и есть id модели */
+      if (NV.isNvidia(p.base) && m.slice(i + 1) && !model.includes('/')) model = m;
       if (isDeepSeek(p.base) && model in DS_ALIAS) { if (think === null) think = DS_ALIAS[model]; model = 'deepseek'; }
       return { prov: p, model, think };
     }
@@ -342,6 +345,27 @@ async function passthrough(res, X, { chat, prov, model, path, body, think = null
     delete out.reasoning;
     if (out.stream && out.stream_options == null) out.stream_options = { include_usage: true };
   }
+  /* NVIDIA: reasoning_effort клиента и «…:thinking» → как размышление включается у этой модели (reasoning_effort,
+     chat_template_kwargs или бюджет); max_completion_tokens → max_tokens (другого NVIDIA не знает), а без потолка
+     часть моделей режет ответ на 1–4K; usage в потоке — для учёта ключа. Embeddings: input_type по умолчанию — query */
+  if (NV.isNvidia(base) && path === '/chat/completions') {
+    const re = String(out.reasoning_effort ?? out.reasoning?.effort ?? '').toLowerCase();
+    delete out.reasoning;
+    if (out.chat_template_kwargs == null && (re || think)) {
+      const x = NV.extra({ model, think: re !== 'none', effort: re === 'none' ? '' : re, tools: Array.isArray(out.tools) && out.tools.length > 0, stream: false });
+      delete out.reasoning_effort;
+      for (const k of ['reasoning_effort', 'reasoning_budget', 'chat_template_kwargs']) if (x.body[k] !== undefined && out[k] == null) out[k] = x.body[k];
+      if (x.sys && Array.isArray(out.messages)) {
+        const s0 = out.messages.find(mm => mm && mm.role === 'system' && typeof mm.content === 'string');
+        if (s0) out.messages = out.messages.map(mm => mm === s0 ? { ...mm, content: mm.content + '\n' + x.sys } : mm); else out.messages = [{ role: 'system', content: x.sys }, ...out.messages];
+      }
+    }
+    if (out.max_tokens == null && out.max_completion_tokens != null) out.max_tokens = out.max_completion_tokens;
+    delete out.max_completion_tokens;
+    if (out.max_tokens == null) out.max_tokens = NV.extra({ model, think: null, stream: false }).body.max_tokens;
+    if (out.stream && out.stream_options == null) out.stream_options = { include_usage: true };
+  }
+  if (NV.isNvidia(base) && path === '/embeddings' && out.input_type == null && /embed/i.test(model)) out.input_type = 'query';
   /* Coarena: потолок ответа у каждой модели свой — если клиент не указал, ставим как у агента */
   if (co && path === '/chat/completions' && out.max_tokens == null && out.max_completion_tokens == null) {
     await CO.catalog().catch(() => null);
@@ -357,6 +381,8 @@ async function passthrough(res, X, { chat, prov, model, path, body, think = null
       if (attempt < 2) { await sleep([1000, 3000][attempt], X.signal); continue; }
       throw new ApiErr(502, prov.name + ' не отвечает: ' + (e.cause?.code || e.message) + (e.proxy ? ' (проверь прокси: настройки → Сервер → «Прокси»)' : ''), { code: 'provider_unreachable' });
     }
+    /* NVIDIA поставил запрос в очередь (202 + NVCF-REQID) — ждём результат */
+    if (r.status === 202 && NV.isNvidia(base)) { try { r = await NV.settle(r, { key, signal: X.signal }); } catch (e) { if (X.signal.aborted) throw new ApiErr(499, 'Запрос отменён', { code: 'cancelled' }); throw new ApiErr(502, prov.name + ' не отвечает: ' + (e.cause?.code || e.message), { code: 'provider_unreachable' }); } }
     /* перегрузка у провайдера — ещё раз, пока клиент ничего не получил */
     if ([502, 503, 504, 529].includes(r.status) && attempt < 2) { await r.body?.cancel().catch(() => {}); await sleep([1000, 3000][attempt], X.signal); continue; }
     break;
@@ -366,7 +392,7 @@ async function passthrough(res, X, { chat, prov, model, path, body, think = null
     const cf = cfBlock(r.status, text, r.headers);
     if (cf) throw new ApiErr(502, cfMessage(cf, url, r.headers), { code: 'provider_blocked' });
     let j = null; try { j = JSON.parse(text); } catch {}
-    const um = (typeof j?.error === 'string' ? j.error : j?.error?.message) || j?.message || text.replace(/\s+/g, ' ').slice(0, 300) || 'HTTP ' + r.status;
+    const um = (NV.isNvidia(base) ? NV.message(j, text) : '') || (typeof j?.error === 'string' ? j.error : j?.error?.message) || j?.message || text.replace(/\s+/g, ' ').slice(0, 300) || 'HTTP ' + r.status;
     /* провайдер не принял свой ключ — для клиента это не «неверный ключ»: 502 */
     if (r.status === 401 || r.status === 403) throw new ApiErr(502, prov.name + ' не принял ключ провайдера (HTTP ' + r.status + '): ' + um + '. Проверь его в Personal Computer → настройки → Модель.', { code: 'provider_auth_error' });
     const st = r.status === 429 || r.status === 402 || r.status === 404 || r.status === 400 || r.status === 413 || r.status === 422 ? r.status : 502;

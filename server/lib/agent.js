@@ -19,6 +19,7 @@ import * as KR from './kiro.js';
 import * as AG from './antigravity.js';
 import * as ZC from './zcode.js';
 import * as DSA from './dsapi.js';
+import * as NV from './nvidia.js';
 import { deviceId as dsDeviceId } from './webcheck.js';
 /* веб-чаты по токену аккаунта (Qwen, DeepSeek): свой протокол, история живёт на сайте, файлы уходят туда целиком */
 const isWeb = base => isQwen(base) || isDeepSeek(base);
@@ -442,15 +443,20 @@ export class Chat extends EventEmitter {
         if (t && !m.named && !m.del) { Object.assign(m, { title: t, named: 1 }); this.metaChanged(); }
         return;
       }
-      const h = { 'Content-Type': 'application/json' }, co = CO.isCoarena(S.base), zc = ZC.isZcode(S.base), da = DSA.isDsApi(S.base);
+      const h = { 'Content-Type': 'application/json' }, co = CO.isCoarena(S.base), zc = ZC.isZcode(S.base), da = DSA.isDsApi(S.base), nv = NV.isNvidia(S.base);
       if (S.key) h.Authorization = 'Bearer ' + S.key;
+      /* NVIDIA: название — без размышлений, а у моделей, которые думают всегда, — с запасом на мысли */
+      const nvx = nv ? NV.extra({ model: S.model, think: false, stream: false, max: NV.modelInfo(S.model)?.must ? 4096 : 256 }) : null;
       /* Coarena: название — на самом низком уровне размышления, иначе думающая модель тратит на него весь ответ */
       if (co) await CO.catalog().catch(() => null);
       /* DeepSeek API: думает по умолчанию — для названия размышление выключаем (иначе платим за мысли) */
-      const r = await apiFetch((co ? CO.apiBase(S.base) : zc ? ZC.apiBase(S.zcAuth) : da ? DSA.apiBase(S.base) : S.base.replace(/\/+$/, '')) + '/chat/completions', { method: 'POST', headers: h, signal: AbortSignal.timeout(60000),
-        body: JSON.stringify({ model: S.model, messages: [{ role: 'system', content: TITLE_SYS }, { role: 'user', content: text }], stream: false, ...(co ? CO.extra({ model: S.model, effort: 'none', stream: false }) : zc ? ZC.extra({ model: S.model, think: false }) : da ? { ...DSA.extra({ model: S.model, think: false, stream: false, user: DSA.userTag(this.u?.id) }), max_tokens: 200 } : {}) }) });
+      const sig = AbortSignal.timeout(nv ? 120000 : 60000);
+      let r = await apiFetch((co ? CO.apiBase(S.base) : zc ? ZC.apiBase(S.zcAuth) : da ? DSA.apiBase(S.base) : nv ? NV.apiBase() : S.base.replace(/\/+$/, '')) + '/chat/completions', { method: 'POST', headers: h, signal: sig,
+        body: JSON.stringify({ model: S.model, messages: [{ role: 'system', content: TITLE_SYS + (nvx?.sys ? '\n' + nvx.sys : '') }, { role: 'user', content: text }], stream: false, ...(co ? CO.extra({ model: S.model, effort: 'none', stream: false }) : zc ? ZC.extra({ model: S.model, think: false }) : da ? { ...DSA.extra({ model: S.model, think: false, stream: false, user: DSA.userTag(this.u?.id) }), max_tokens: 200 } : nv ? nvx.body : {}) }) });
+      if (nv) r = await NV.settle(r, { key: S.key, signal: sig });
       if (!r.ok) return;
-      const t = cleanTitle((await r.json().catch(() => null))?.choices?.[0]?.message?.content);
+      const raw = (await r.json().catch(() => null))?.choices?.[0]?.message?.content;
+      const t = cleanTitle(nv ? NV.splitThink(raw)?.text ?? raw : raw);
       /* пока модель думала, чат переименовали или удалили — их выбор главнее */
       if (!t || m.named || m.del) return;
       Object.assign(m, { title: t, named: 1 });
@@ -519,11 +525,13 @@ export class Chat extends EventEmitter {
 
   /* в запрос уходят вложения трёх последних сообщений с файлами; уровень отката: 1 — без PDF, 2 — без всего */
   /* o.dsThink — запрос к DeepSeek API с размышлением: каждому ответу модели — его reasoning_content (см. ниже) */
+  /* o.nvRs === false — NVIDIA не принял размышления в истории: шлём без них */
   wire(o = {}) {
     const S = this.settings(), H = this.doc.v.hist, co = CO.isCoarena(S.base), ag = AG.isAntigravity(S.base) || ZC.isZcode(S.base), key = rsKey(S);
-    const da = DSA.isDsApi(S.base), daBase = String(S.base || '').trim().replace(/\/+$/, '') + '|';
-    /* модель DeepSeek только для текста (V4 Pro) — картинки и PDF не шлём: они лежат в inbox/, агент откроет их инструментами */
-    const lvl = S.vis === false || (da && DSA.modelInfo(S.model)?.img === false) ? 2 : this.noVis;
+    const da = DSA.isDsApi(S.base), daBase = String(S.base || '').trim().replace(/\/+$/, '') + '|', nv = NV.isNvidia(S.base);
+    /* модель DeepSeek только для текста (V4 Pro) — картинки и PDF не шлём: они лежат в inbox/, агент откроет их инструментами.
+       NVIDIA: картинки — только моделям со зрением, PDF не принимает ни одна (файл лежит в inbox/, агент прочтёт его сам) */
+    const lvl = S.vis === false || ((da && DSA.modelInfo(S.model)?.img === false) || (nv && !NV.modelInfo(S.model)?.img)) ? 2 : nv ? Math.max(1, this.noVis) : this.noVis;
     const rec = new Set(H.map((m, i) => m._pf ? i : -1).filter(i => i >= 0).slice(-3));
     const us = H.map((m, i) => m.role === 'user' ? i : -1).filter(i => i >= 0), k = winStart(us.length), from = k ? us[k] : 0;
     const out = [];
@@ -532,6 +540,8 @@ export class Chat extends EventEmitter {
       /* размышления модели (Coarena, Antigravity, Z Code): возвращаем их той же модели того же провайдера — без них
          думающая модель теряет нить между вызовами инструментов, а чужой модели они ни к чему */
       if (_rs && (co || ag) && _rs.b === key) Object.assign(m, _rs.f);
+      /* NVIDIA: размышления той же модели — ей обратно (Step, GLM, Kimi, DeepSeek читают их и не теряют нить между инструментами) */
+      if (_rs && nv && o.nvRs !== false && _rs.b === key && typeof _rs.f?.reasoning_content === 'string') m.reasoning_content = _rs.f.reasoning_content;
       /* DeepSeek API: в запросе с инструментами размышления ВСЕХ прошлых ответов модели возвращаются ей (иначе 400) —
          от любой модели DeepSeek API; ответ без размышлений (их тогда не было или писал другой провайдер) — с пустыми */
       if (da && o.dsThink && m.role === 'assistant') m.reasoning_content = _rs && String(_rs.b).startsWith(daBase) && typeof _rs.f?.reasoning_content === 'string' ? _rs.f.reasoning_content : '';
@@ -836,6 +846,7 @@ export class Chat extends EventEmitter {
     if (nm === 'view_image') {
       if (KR.isKiro(this.settings().base) && KR.modelInfo(this.settings().model)?.img === false) return 'Ошибка: эта модель Kiro не видит картинки — смотреть нечем. Опиши файл по метаданным (run_command: file, identify) или скажи пользователю, что для картинок нужна модель Claude.';
       if (ZC.isZcode(this.settings().base) && ZC.modelInfo(this.settings().model)?.img === false) return 'Ошибка: эта модель GLM не видит картинки — смотреть нечем. Опиши файл по метаданным (run_command: file, identify) или скажи пользователю, что для картинок нужна модель GLM с «V» в названии (например, GLM-4.6V).';
+      if (NV.isNvidia(this.settings().base) && !NV.modelInfo(this.settings().model)?.img) return 'Ошибка: эта модель NVIDIA (' + this.settings().model + ') работает только с текстом — смотреть картинку нечем. Опиши файл по метаданным (run_command: file, identify) или скажи пользователю, что картинки видят модели со зрением (в настройках → Модель они помечены «картинки»).';
       if (DSA.isDsApi(this.settings().base) && DSA.modelInfo(this.settings().model)?.img === false) return 'Ошибка: эта модель DeepSeek (' + this.settings().model + ') работает только с текстом — смотреть картинку нечем. Опиши файл по метаданным (run_command: file, identify) или скажи пользователю, что картинки видит модель deepseek-flash (настройки → Модель).';
       if (AG.isAntigravity(this.settings().base) && AG.modelInfo(this.settings().model)?.img === false) return 'Ошибка: эта модель Antigravity не видит картинки — смотреть нечем. Опиши файл по метаданным (run_command: file, identify) или скажи пользователю, что для картинок нужна модель Gemini или Claude.';
       if (!isWeb(this.settings().base) && (this.settings().vis === false || this.noVis >= 2)) return 'Ошибка: эта модель не видит картинки (или зрение выключено в настройках) — смотреть нечем. Опиши файл по метаданным (run_command: file, identify) или скажи пользователю, что нужна модель со зрением.';
@@ -1054,9 +1065,17 @@ export class Chat extends EventEmitter {
     if (da && !S.key) throw Object.assign(new Error('нет ключа DeepSeek API'), { status: 401, human: 'Вставь ключ DeepSeek API: настройки → Модель → «DeepSeek API». Ключ создаётся на platform.deepseek.com/api_keys.', detail: '' });
     if (da) await DSA.catalog(S.key).catch(e => console.warn('deepseek api:', e.message));
     let daThink = da && S.think !== false, daBusy = 0;
+    /* NVIDIA Build: модели и их умения — из открытого каталога; как включить размышление, у каждого семейства своё (nvidia.js).
+       nvRs — возвращать ли модели её размышления; nvMax — свой потолок ответа (модель не приняла наш); nvThink — размышление
+       (null — как у модели: субагент); nvWait — сколько раз ждали лимит запросов в минуту */
+    const nv = NV.isNvidia(S.base);
+    if (nv && !S.key) throw Object.assign(new Error('нет ключа NVIDIA'), { status: 401, human: 'Вставь ключ NVIDIA: настройки → Модель → «NVIDIA Build». Ключ (nvapi-…) бесплатно создаётся на build.nvidia.com — кнопка «Get API Key».', detail: '' });
+    if (nv) await NV.catalog(S.key).catch(e => console.warn('nvidia:', e.message));
+    let nvRs = true, nvMax = 0, nvWait = 0, nvThink = typeof S.think === 'boolean' ? S.think : null;
     let effort = S.effort, emptied = 0;
     for (let attempt = 0; ; attempt++) {
-      const msgs = this.wire({ dsThink: daThink }), hasM = msgs.some(m => Array.isArray(m.content));
+      const msgs = this.wire({ dsThink: daThink, nvRs }), hasM = msgs.some(m => Array.isArray(m.content));
+      const nvx = nv ? NV.extra({ model: S.model, think: nvThink, effort, tools: tools.length > 0, max: nvMax }) : null;
       const ch = cacheHints(S.base, S.model, this.cacheKey());
       const h = { 'Content-Type': 'application/json' };
       if (S.key) h.Authorization = 'Bearer ' + S.key;
@@ -1066,9 +1085,12 @@ export class Chat extends EventEmitter {
       const poke = () => { clearTimeout(it); it = setTimeout(() => idle.abort(), 180000); };
       const signal = AbortSignal.any([sig, idle.signal]);
       try {
-        const url = (co ? CO.apiBase(S.base) : zc ? ZC.apiBase(S.zcAuth) : da ? DSA.apiBase(S.base) : S.base.replace(/\/+$/, '')) + '/chat/completions';
-        const r = await apiFetch(url, { method: 'POST', headers: h, signal,
-          body: JSON.stringify({ model: S.model, messages: [{ role: 'system', content: ch.sysMark ? [{ type: 'text', text: sys, cache_control: { type: 'ephemeral' } }] : sys }, ...msgs], ...(tools.length ? { tools } : {}), stream: true, ...ch.body, ...(co ? CO.extra({ model: S.model, effort }) : zc ? ZC.extra({ model: S.model, think: S.think }) : da ? DSA.extra({ model: S.model, think: daThink, effort, user: DSA.userTag(this.u?.id) }) : {}) }) });
+        const url = (co ? CO.apiBase(S.base) : zc ? ZC.apiBase(S.zcAuth) : da ? DSA.apiBase(S.base) : nv ? NV.apiBase() : S.base.replace(/\/+$/, '')) + '/chat/completions';
+        const sy = nvx?.sys ? sys + '\n' + nvx.sys : sys;
+        let r = await apiFetch(url, { method: 'POST', headers: h, signal,
+          body: JSON.stringify({ model: S.model, messages: [{ role: 'system', content: ch.sysMark ? [{ type: 'text', text: sy, cache_control: { type: 'ephemeral' } }] : sy }, ...msgs], ...(tools.length ? { tools } : {}), stream: true, ...ch.body, ...(co ? CO.extra({ model: S.model, effort }) : zc ? ZC.extra({ model: S.model, think: S.think }) : da ? DSA.extra({ model: S.model, think: daThink, effort, user: DSA.userTag(this.u?.id) }) : nv ? nvx.body : {}) }) });
+        /* NVIDIA поставил запрос в очередь (202 + NVCF-REQID) — ждём результат; каждый опрос — не «тишина» */
+        if (nv && r.status === 202) r = await NV.settle(r, { key: S.key, signal, onWait: poke });
         if (!r.ok) {
           const full = await r.text().catch(() => ''), et = full.slice(0, 300);
           /* Coarena объясняет ошибку кодом: условия не приняты, лимит на сегодня, ключ истёк — повторять бесполезно,
@@ -1097,6 +1119,23 @@ export class Chat extends EventEmitter {
             const hm = DSA.human(r.status, j);
             if (hm && (r.status < 500 || attempt >= 3) && !(hasM && [400, 413, 422].includes(r.status) && this.noVis < 2)) throw Object.assign(new Error(hm), { status: r.status, human: hm, detail: et });
           }
+          /* NVIDIA: строгая схема у модели — убираем то, что она не приняла, и повторяем; лимит запросов в минуту — ждём;
+             ключ, кредиты, доступ к модели — повторять бесполезно */
+          if (nv) {
+            let j = null; try { j = JSON.parse(full); } catch {}
+            const why = NV.diagnose(r.status, j, full);
+            if (why === 'rs' && nvRs) { nvRs = false; continue; }
+            if (why === 'extras' && !NV.isPlain(S.model)) { NV.markPlain(S.model); this.push({ kind: 'note', text: 'Модель NVIDIA не приняла настройки размышления — дальше шлю без них (она думает, как задумано по умолчанию)' }); continue; }
+            if (why === 'max' && nvMax !== 4096) { nvMax = 4096; continue; }
+            if (why === 'tools') throw Object.assign(new Error(NV.noTools(S.model)), { status: r.status, human: NV.noTools(S.model), detail: et });
+            if (r.status === 429 && nvWait < 6) {
+              if (!nvWait) this.push({ kind: 'note', text: 'NVIDIA: лимит запросов в минуту — жду и повторяю' });
+              const ra = +r.headers.get('retry-after'); await sleep(ra > 0 && ra < 120 ? ra * 1000 : [5000, 10000, 20000, 30000, 60000, 60000][nvWait], sig); nvWait++;
+              if (sig.aborted) throw abortErr(); continue;
+            }
+            const hm = NV.human(r.status, j, full);
+            if (hm && (r.status < 500 || attempt >= 3) && !(hasM && [400, 413, 422].includes(r.status) && this.noVis < 2)) throw Object.assign(new Error(hm), { status: r.status, human: hm, detail: et });
+          }
           /* страница блокировки Cloudflare: ключ ни при чём, повторять бесполезно */
           const cf = cfBlock(r.status, full, r.headers);
           if (cf) throw Object.assign(new Error('HTTP ' + r.status), { status: r.status, cf: cfMessage(cf, url, r.headers), detail: '' });
@@ -1108,7 +1147,13 @@ export class Chat extends EventEmitter {
           if ([408, 429, 500, 502, 503, 504, 529].includes(r.status) && attempt < 3) { await sleep([3000, 10000, 30000][attempt], sig); if (sig.aborted) throw abortErr(); continue; }
           throw Object.assign(new Error('HTTP ' + r.status), { status: r.status, detail: et });
         }
-        const out = await this.readReply(r, poke, co ? { model: S.model } : null);
+        let out = await this.readReply(r, poke, co ? { model: S.model } : null);
+        /* NVIDIA: размышления прямо в тексте (<think>…</think>) — отдельно от ответа */
+        if (nv && out.text) {
+          const sp = NV.splitThink(out.text);
+          if (sp) out = !sp.text.trim() && !out.calls.length ? { empty: true, finish: out.finish || '', reasoning: true, text: '', calls: [] }
+            : { ...out, text: sp.text, ...(sp.think ? { think: ((out.think ? out.think + '\n' : '') + sp.think).trim() } : {}) };
+        }
         /* Coarena: думающая модель промолчала (часто — размышления съели весь лимит ответа). Один раз пробуем снова
            на уровне пониже — об этом пишем в чат; не вышло — объясняем, что случилось */
         /* DeepSeek API: не хватило мощностей посреди ответа — повторяем (что модель успела написать, уже на экране,
@@ -1118,6 +1163,13 @@ export class Chat extends EventEmitter {
           await sleep([3000, 10000, 30000][daBusy - 1], sig); if (sig.aborted) throw abortErr(); continue;
         }
         if (out.empty) {
+          /* NVIDIA: размышления съели весь ответ — повтор без размышления (а модели, что думают всегда, — с потолком побольше) */
+          if (nv && !emptied++ && !sig.aborted && out.finish !== 'content_filter') {
+            const info = NV.modelInfo(S.model) || {};
+            this.push({ kind: 'note', text: out.finish === 'length' ? (info.must ? 'Модель потратила весь ответ на размышления — повторяю с потолком ответа побольше' : 'Модель потратила весь ответ на размышления — повторяю без размышления') : 'Модель вернула пустой ответ — повторяю' });
+            if (out.finish === 'length') { if (info.must) nvMax = info.out || 65536; else nvThink = false; }
+            continue;
+          }
           if (da && !emptied++ && !sig.aborted && out.finish !== 'content_filter') {
             this.push({ kind: 'note', text: out.finish === 'length' ? 'Модель потратила весь ответ на размышления — повторяю без размышления' : 'Модель вернула пустой ответ — повторяю' });
             if (out.finish === 'length') daThink = false;
@@ -1129,7 +1181,7 @@ export class Chat extends EventEmitter {
             if (out.finish === 'length') effort = low;
             continue;
           }
-          throw Object.assign(new Error(co ? CO.emptyWhy({ ...out, model: S.model, headers: r.headers }) : da ? DSA.emptyWhy(out) : 'Модель вернула пустой ответ. Нажми «Повторить» или выбери другую модель в настройках.'), { detail: out.finish ? 'finish_reason: ' + out.finish : '' });
+          throw Object.assign(new Error(co ? CO.emptyWhy({ ...out, model: S.model, headers: r.headers }) : da ? DSA.emptyWhy(out) : nv ? NV.emptyWhy(out) : 'Модель вернула пустой ответ. Нажми «Повторить» или выбери другую модель в настройках.'), { detail: out.finish ? 'finish_reason: ' + out.finish : '' });
         }
         return out;
       } catch (e) {

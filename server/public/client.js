@@ -800,7 +800,7 @@ $('#c-save').onclick = async () => {
   try { window.personalComputerRoom && personalComputerRoom.sndUI(); } catch (x) {}
   if (!cfg.tts && window.personalComputerStop) personalComputerStop();
   const body = { base: $('#c-base').value.trim(), model: $('#c-model').value.trim(), sys: $('#c-sys').value.trim(), vis: $('#c-vis').checked, think: $('#c-think').checked, ...st };
-  if (isCo(body.base) || ((isKr(body.base) || isAg(body.base) || isDa(body.base)) && !$('#f-effort').hidden)) body.effort = $('#c-effort').value;
+  if (isCo(body.base) || ((isKr(body.base) || isAg(body.base) || isDa(body.base) || isNv(body.base)) && !$('#f-effort').hidden)) body.effort = $('#c-effort').value;
   const k = $('#c-key').value.trim();
   if (k) body.key = k; else if (clearKey) body.clearKey = true;
   try {
@@ -1521,6 +1521,73 @@ helpOf = function (k) {
   return helpOf2(k);
 };
 
+/* ---------- NVIDIA Build: модели NVIDIA NIM по бесплатному ключу nvapi-… (сервер — nvidia.js) ---------- */
+window.isNv = b => { try { return new URL(String(b || '').trim()).hostname === 'integrate.api.nvidia.com'; } catch (e) { return false; } };
+/* пресет — отсюда, а не из index.html (страница на пределе размера): в списке сразу после «DeepSeek API» */
+{ const e = Object.entries(PRESETS); e.splice(e.findIndex(x => x[0] === 'DeepSeek API') + 1, 0, ['NVIDIA Build', 'https://integrate.api.nvidia.com/v1']);
+  for (const [k] of e) delete PRESETS[k]; for (const [k, v] of e) PRESETS[k] = v; provOpts(); }
+let nvInfo = {}, nvKey = null;
+const nvOn = () => isNv($('#c-base').value), nvInfoOf = () => nvInfo[mi().value.trim()] || null;
+const keyHint3 = keyHint;
+keyHint = function () {
+  keyHint3(); if (!nvOn()) return;
+  $('#c-key').placeholder = provSaved[$('#c-base').value.trim().replace(/\/+$/, '')]?.hasKey ? 'сохранён на сервере · пусто = не менять' : 'nvapi-… (build.nvidia.com → Get API Key)';
+  nvEffort();
+};
+/* переключатель — если модель думает и это можно выключить; уровень — если у модели есть уровни */
+function nvEffort() {
+  const m = nvInfoOf(), sel = $('#c-effort'), must = !!m && m.must, list = m && m.efforts ? m.efforts : [];
+  $('#f-think').hidden = !!m && (!m.think || must); $('#f-think').querySelector('span').firstChild.nodeValue = 'Размышление';
+  sel.textContent = ''; sel.add(new Option('По умолчанию' + (m && coNames[m.def] ? ' (' + coNames[m.def].toLowerCase() + ')' : ''), ''));
+  for (const e of list) sel.add(new Option(coNames[e] || e, e));
+  sel.value = list.includes(effortVal) ? effortVal : '';
+  $('#f-effort').hidden = !list.length || (!must && !$('#c-think').checked);
+  $('#f-effort').querySelector('.fl').firstChild.nodeValue = 'Уровень размышления';
+}
+const coEffort3 = window.coEffort;
+window.coEffort = () => nvOn() ? nvEffort() : coEffort3();
+$('#c-think').addEventListener('change', () => { if (nvOn()) { nvEffort(); nvHint(); } });
+prov.addEventListener('change', () => { if (isNv(provBase(prov.value)) && provNew) { mi().value = 'nvidia/nemotron-3.5-super-vl-120b-a12b'; $('#c-think').checked = true; nvEffort(); } });
+const loadModels3 = loadModels;
+loadModels = async function () {
+  const base = $('#c-base').value.trim().replace(/\/+$/, ''), key = $('#c-key').value.trim(), h = $('#mh');
+  if (!isNv(base)) return loadModels3();
+  const t = ++mt;
+  h.textContent = 'Загружаю модели NVIDIA…'; h.dataset.s = 'wait';
+  try {
+    const r = await post('api/models', { base, key }); if (t !== mt) return;
+    mdl = r.models.slice(); nvInfo = Object.fromEntries((r.info || []).map(m => [m.id, m])); nvKey = r.key || null; qwInfo = {};
+    const cur = mi().value.trim(); if (mdl.length && (!cur || (provNew && !mdl.includes(cur)) || cur === DEF.model)) mi().value = r.def || mdl[0];
+    provNew = false; nvEffort();
+    if (r.needKey) { h.textContent = 'Вставь ключ NVIDIA (nvapi-…): бесплатно на build.nvidia.com → «Get API Key». Моделей: ' + mdl.length; delete h.dataset.s; return; }
+    h.dataset.s = 'ok'; nvHint(true);
+  } catch (e) { if (t !== mt) return; h.dataset.s = 'err'; nvKey = null; h.textContent = e.message; }
+};
+/* под полем модели: что умеет модель и что с ключом */
+const nvCtx = n => !n ? '' : n >= 1e6 ? (Math.round(n / 1048576 * 10) / 10).toLocaleString('ru-RU') + ' млн' : Math.round(n / 1024) + 'K';
+function nvHint(fresh) {
+  const h = $('#mh'), m = nvInfoOf();
+  if (!nvOn() || (h.dataset.s === 'err' && !fresh) || h.dataset.s === 'wait' || !mdl.length) return;
+  if (!m) { h.textContent = 'Такой модели нет в каталоге NVIDIA — выбери из списка (id с владельцем: nvidia/…)'; h.dataset.s = 'err'; return; }
+  const k = nvKey ? (nvKey.credits === false ? 'у ключа кончились кредиты' : nvKey.limited ? 'ключ подошёл, но упёрся в лимит в минуту' : 'ключ подошёл') : '';
+  h.textContent = [m.name, m.img ? 'видит картинки' : 'только текст', m.tools === false ? 'без инструментов — агенту не подойдёт' : '', m.ctx ? 'контекст ' + nvCtx(m.ctx) : '',
+    !m.think ? 'не размышляет' : m.must ? 'думает всегда' : $('#c-think').checked ? 'размышляет' : 'без размышлений', k, 'бесплатно, до ~40 запросов в минуту'].filter(Boolean).join(' · ');
+  h.dataset.s = m.tools === false || (nvKey && nvKey.credits === false) ? 'err' : 'ok';
+}
+const nvSync = () => { if (nvOn()) { nvHint(); nvEffort(); } };
+mi().addEventListener('input', () => { if (nvOn() && $('#mh').dataset.s !== 'wait') delete $('#mh').dataset.s; nvSync(); });
+mi().addEventListener('change', nvSync); $('#ml').addEventListener('click', () => setTimeout(nvSync));
+const mdlLabel3 = window.mdlLabel;
+window.mdlLabel = x => { if (!nvOn()) return mdlLabel3(x); const m = nvInfo[x]; return m ? [m.name, m.img && 'картинки', m.tools === false && 'без инструментов', m.think && 'размышляет', nvCtx(m.ctx)].filter(Boolean).join(' · ') : ''; };
+const helpOf3 = helpOf;
+helpOf = function (k) {
+  if (!nvOn()) return helpOf3(k);
+  const m = nvInfoOf();
+  if (k === 'think') return { t: 'Размышление', h: '<p>Модель сначала думает, потом отвечает: умнее, но дольше. У каждой модели NVIDIA размышление включается по-своему — Personal Computer передаёт его так, как понимает выбранная модель, а если она не приняла настройки — повторяет без них.</p><p>Некоторые модели (Step, GLM-5.3, Inkling, gpt-oss) думают всегда: у них только уровень. Размышления по шагам — в окне по долгому нажатию на компьютер.</p>' };
+  if (k === 'effort') return { t: 'Уровень размышления', h: '<p>Сколько модель думает перед ответом: ниже — быстрее, выше — для сложных задач.' + (m && m.efforts && m.efforts.length ? ' У ' + esc(m.name) + ': ' + m.efforts.map(e => esc((coNames[e] || e).toLowerCase())).join(', ') + '.' : '') + '</p><p>Размышления съели весь ответ — Personal Computer повторит запрос без них.</p>' };
+  if (k === 'vis') return { t: 'Показывать файлы модели', h: '<p>Картинки уходят прямо в модель, если она их видит (пометка «картинки»). PDF модели NVIDIA не принимают: файл лежит в inbox/, и Personal Computer прочтёт его сам.</p>' };
+  return helpOf3(k);
+};
 /* ---------- окно проверки DeepSeek ----------
    Сайт попросил подтвердить, что ты не робот, или не узнал устройство при входе по паролю. Сервер открывает
    chat.deepseek.com в браузере на себе (тот же адрес и cookies, что у запросов модели), а здесь — живой экран этой

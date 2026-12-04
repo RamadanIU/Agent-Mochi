@@ -222,6 +222,27 @@ sudo personalcomputer browser       # браузер на сервере для 
 * **Старые имена** `deepseek-chat` и `deepseek-reasoner` (DeepSeek их снимает) работают: и в настройках, и в API для других проектов они ведут на `deepseek-flash` — без размышлений и с ними.
 * **Субагенты** — провайдер `deepseek-api`; на нём субагент думает, как и сам DeepSeek по умолчанию.
 
+### NVIDIA Build (build.nvidia.com) — модели NVIDIA NIM по бесплатному ключу
+
+Провайдер **«NVIDIA Build»** — каталог моделей [build.nvidia.com](https://build.nvidia.com) (Nemotron, Kimi, GLM, MiniMax, Mistral, Step, Inkling и другие) через `integrate.api.nvidia.com/v1`. Ключ бесплатный, для прототипов; лимит — около 40 запросов в минуту на ключ. Запросы идут с сервера прямо в NVIDIA (через прокси из настроек → Сервер, если он включён).
+
+1. Зайди на [build.nvidia.com](https://build.nvidia.com), открой любую модель и нажми **«Get API Key»** — получишь ключ вида `nvapi-…`.
+2. Настройки → Модель → провайдер «NVIDIA Build» → вставь ключ (подойдёт и с `Bearer`, и строкой `NVIDIA_API_KEY=…`, и целым `.env`) → «Сохранить».
+
+Что умеет:
+
+* **Модели — из открытого каталога `/v1/models`**, только те, что для чата: эмбеддинги, ранжирование, модерация, перевод и детекторы в список не попадают. Модели с инструментами — первые. Под полем модели — что она умеет: видит ли картинки, контекст, размышляет ли, а модель без инструментов помечена «агенту не подойдёт». Умения берутся из каталога NVIDIA (`context_window`, `model_type`, `supports_thinking`, `supports_tools`), а где их нет — из документации моделей.
+* **Проверка ключа без запуска модели.** NVIDIA проверяет ключ раньше тела запроса, поэтому пустой запрос сразу говорит, подходит ли ключ: «ключ подошёл» или «ключ NVIDIA не подошёл (истёк или удалён)».
+* **Размышление — так, как понимает каждая модель.** У каждого семейства оно включается по-своему, Personal Computer передаёт его сам: `reasoning_effort` (Nemotron 3.5 Super, Nemotron 3 Ultra, Mistral Large 4, Inkling, GLM-5.3, gpt-oss), `chat_template_kwargs.enable_thinking` (Nemotron 3 / 3.5, Qwen3, GLM, Laguna), `chat_template_kwargs.thinking` (Kimi, DeepSeek), `thinking_mode` (MiniMax M3), бюджет размышлений `reasoning_budget` (Nemotron 3), `/think` в системной подсказке (Nemotron Nano v2). Переключатель «Размышление» показывается, только если его можно выключить, а «Уровень размышления» — только с уровнями этой модели. Модели, которые думают всегда (Step, GLM-5.3, Inkling, gpt-oss), — без переключателя: «выключено» у них — самый низкий уровень. Nemotron 3 с инструментами получает `force_nonempty_content`, чтобы вызов инструмента не терялся в размышлениях.
+* **Строгая схема — не беда.** Если модель не приняла поля размышления (у части моделей лишнее поле — ошибка 422), Personal Computer повторяет запрос без них и помнит это для модели; не принят потолок ответа — повторяет с меньшим; не приняты размышления в истории — без них.
+* **Размышления возвращаются той же модели** между вызовами инструментов (Step, GLM, Kimi, DeepSeek читают их и не теряют нить); другой модели они не уходят. Размышления прямо в тексте (`<think>…</think>`) отделяются от ответа. В чате размышлений не видно — они в окне по долгому нажатию на компьютер.
+* **Очередь NVIDIA.** Долгий запрос NVIDIA может поставить в очередь (ответ 202 с `NVCF-REQID`) — Personal Computer сам опрашивает `/v1/status/{id}` и получает ответ.
+* **Картинки** из сообщений и `view_image` — прямо в модель, если она их видит; модели только для текста их не получают (файлы лежат в `inbox/`, агент откроет их инструментами). PDF модели NVIDIA напрямую не принимают — агент читает их сам.
+* **Потолок ответа — с запасом** (16K без размышления, 32K с ним, но не больше, чем у модели): у части моделей NVIDIA по умолчанию всего 1–4K, и большой `write_file` обрывался бы.
+* **Название чата** придумывается без размышлений.
+* **Ошибки — по-человечески:** нет ключа или он не подошёл, кончились кредиты (402), ключ не допущен к модели (403), модель сняли (404), разговор не помещается — «начни новый чат», модель без инструментов — «выбери модель с инструментами». Лимит запросов в минуту (429) — ждём и повторяем сами, перегрузка (5xx) — повторяем.
+* **Субагенты** — провайдер `nvidia`; на нём субагент размышляет, как задумано у модели по умолчанию.
+
 ### Qwen (chat.qwen.ai) по токену аккаунта
 
 Отдельный провайдер **«Qwen (chat.qwen.ai)»**: модели Qwen бесплатно, через твой обычный аккаунт на [chat.qwen.ai](https://chat.qwen.ai). Сервер Personal Computer сам говорит с веб-API сайта — **без сторонних прокси и шлюзов** (если в настройках → Сервер включён прокси, запросы идут через него).
@@ -359,7 +380,7 @@ sudo personalcomputer browser       # браузер на сервере для 
 
 ## API для других проектов (OpenAI-совместимый)
 
-Всё, что настроено в Personal Computer, — OpenAI, DeepSeek API, OpenRouter, Ollama, LM Studio, Coarena, свои адреса, а ещё Qwen, DeepSeek, Kiro, Antigravity и Z Code по аккаунту — доступно другим программам через **один OpenAI-совместимый адрес** и **твой API-ключ**. Подходит всё, что умеет OpenAI API: SDK `openai` (Python, JavaScript), LangChain, LlamaIndex, Open WebUI, LibreChat, Cursor, Continue, n8n, свои скрипты.
+Всё, что настроено в Personal Computer, — OpenAI, DeepSeek API, NVIDIA Build, OpenRouter, Ollama, LM Studio, Coarena, свои адреса, а ещё Qwen, DeepSeek, Kiro, Antigravity и Z Code по аккаунту — доступно другим программам через **один OpenAI-совместимый адрес** и **твой API-ключ**. Подходит всё, что умеет OpenAI API: SDK `openai` (Python, JavaScript), LangChain, LlamaIndex, Open WebUI, LibreChat, Cursor, Continue, n8n, свои скрипты.
 
 **Настройки → Сервер → «API для других проектов»:**
 
@@ -397,6 +418,7 @@ curl https://203-0-113-7.sslip.io/v1/chat/completions \
 | `default` или без `model` | модель по умолчанию у ключа, а если её нет — та же, что у агента |
 | `…:thinking` | с размышлениями (Qwen, DeepSeek, Kiro); то же — `reasoning_effort` в запросе |
 | `deepseek-api/deepseek-flash`, `deepseek-api/deepseek-v4-pro` | официальный DeepSeek API: тело запроса — как есть (`thinking`, `reasoning_effort`, `response_format`…); `…:thinking` — `thinking: enabled` |
+| `nvidia/<владелец>/<модель>` или просто `<владелец>/<модель>` | NVIDIA Build, например `nvidia/moonshotai/kimi-k3.1-pro` или `nvidia/nemotron-3.5-super-vl-120b-a12b`. `reasoning_effort` и `…:thinking` переводятся в то, что понимает модель; `max_completion_tokens` → `max_tokens`; очередь NVIDIA (202) ждём сами. Embeddings: `nvidia/nvidia/nv-embedqa-…` (`input_type` по умолчанию — `query`) |
 | `deepseek-chat`, `deepseek-reasoner` | привычные имена DeepSeek → официальный DeepSeek API (`deepseek-flash` без размышлений и с ними), а если он не настроен — DeepSeek по аккаунту, reasoner — с размышлениями |
 
 Список — `GET /v1/models` (в настройках — папка «Доступные модели»: нажал — id скопировался). Провайдер, который не настроен (нет ключа или входа), в списке не появится. Свои адреса («Другой») — с id `custom:хост`, например `custom:localhost:11434/llama3.2`.
