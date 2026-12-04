@@ -21,6 +21,7 @@ import * as CO from './coarena.js';
 import * as KR from './kiro.js';
 import * as AG from './antigravity.js';
 import * as ZC from './zcode.js';
+import * as OC from './opencode.js';
 import * as DSA from './dsapi.js';
 import * as NV from './nvidia.js';
 import * as DC from './webcheck.js';
@@ -208,10 +209,11 @@ const pubSettings = c => {
   /* qwAuth — вход в Qwen (email и хеш пароля), dsAuth — вход в DeepSeek (логин и зашифрованный пароль),
      krAuth — вход в Kiro, agAuth — вход в Antigravity (refresh-токен зашифрованным), zcAuth — вход в Z Code:
      наружу только кто и как вошёл */
-  const S = c.settings(), { key, provs, qwAuth, dsAuth, krAuth, agAuth, zcAuth, ...s } = S;
+  const S = c.settings(), { key, provs, qwAuth, dsAuth, krAuth, agAuth, zcAuth, ocAuth, ...s } = S;
   return { ...s, hasKey: !!key, maxStepsDef: DEF_SETTINGS.maxSteps, qwEmail: qwAuth?.email || '', dsLogin: dsAuth?.login || '',
     krLogin: krAuth ? { how: krAuth.how || '', email: krAuth.email || '' } : null,
     agLogin: agAuth ? { how: agAuth.how || '', email: agAuth.email || '' } : null,
+    ocLogin: ocAuth ? { how: ocAuth.how || '', email: ocAuth.email || '', org: ocAuth.orgName || '' } : null,
     zcLogin: zcAuth ? { how: zcAuth.how || '', email: zcAuth.email || '', site: zcAuth.site || '' } : null,
     provs: Object.entries(provsOf(S)).map(([base, p]) => ({ base, model: p.model || '', hasKey: !!p.key })) };
 };
@@ -229,6 +231,7 @@ function putSettings(c, b) {
     if (KR.isKiro(f)) { delete s.krAuth; KR.loginStop(c.u.id); }
     if (AG.isAntigravity(f)) { delete s.agAuth; AG.loginStop(c.u.id); }
     if (ZC.isZcode(f)) { delete s.zcAuth; ZC.loginStop(c.u.id); }
+    if (OC.isOpencode(f)) { delete s.ocAuth; OC.loginStop(c.u.id); }
     return c.set.save();
   }
   if (steps !== undefined && !(steps >= 1 && steps <= MAX_STEPS)) throw new HttpErr(400, 'Лимит шагов — от 1 до ' + MAX_STEPS);
@@ -239,9 +242,9 @@ function putSettings(c, b) {
   }
   const cur = s.base || DEF_SETTINGS.base, moved = cur !== prev;
   /* «Сбросить всё» стирает ключи всех провайдеров */
-  if (b.clearKey) { s.key = ''; for (const k in P) delete P[k]; delete s.qwAuth; delete s.dsAuth; delete s.krAuth; delete s.agAuth; delete s.zcAuth; }
-  /* Kiro, Antigravity и Z Code: доступ приходит только входом (kiroLogin / agLogin / zcLogin, «Токен вручную») — вписанное в поле ключа не берём */
-  else if (KR.isKiro(cur) || AG.isAntigravity(cur) || ZC.isZcode(cur)) { if (moved) s.key = P[cur]?.key || ''; }
+  if (b.clearKey) { s.key = ''; for (const k in P) delete P[k]; delete s.qwAuth; delete s.dsAuth; delete s.krAuth; delete s.agAuth; delete s.zcAuth; delete s.ocAuth; }
+  /* Kiro, Antigravity, Z Code и OpenCode: доступ приходит только входом (kiroLogin / agLogin / zcLogin / ocLogin, «Токен вручную») — вписанное в поле ключа не берём */
+  else if (KR.isKiro(cur) || AG.isAntigravity(cur) || ZC.isZcode(cur) || OC.isOpencode(cur)) { if (moved) s.key = P[cur]?.key || ''; }
   /* токен Qwen и DeepSeek вставляют как попало (Bearer, cookie, JSON из localStorage) — храним только сам токен; JWT бывает длинным */
   else if (typeof b.key === 'string' && b.key.trim()) s.key = QW.isQwen(cur) ? QW.parseToken(b.key).slice(0, 8000) : DS.isDeepSeek(cur) ? DS.parseToken(b.key).slice(0, 8000) : CO.isCoarena(cur) ? CO.parseKey(b.key) : DSA.isDsApi(cur) ? DSA.parseKey(b.key) : NV.isNvidia(cur) ? NV.parseKey(b.key) : b.key.trim().slice(0, 500);
   else if (moved) s.key = P[cur]?.key || '';
@@ -252,7 +255,7 @@ function putSettings(c, b) {
   if (b.stepLimit !== undefined) s.stepLimit = !!b.stepLimit;
   if (b.think !== undefined) s.think = !!b.think;
   /* уровень размышления (Coarena): '' — как решит модель */
-  if (b.effort !== undefined) { const e = String(b.effort || ''); if (e && !CO.EFFORTS.includes(e) && !KR.EFFORTS.includes(e) && !AG.EFFORTS.includes(e) && !DSA.EFFORTS.includes(e) && !NV.EFFORTS.includes(e)) throw new HttpErr(400, 'Неизвестный уровень размышления'); s.effort = e; }
+  if (b.effort !== undefined) { const e = String(b.effort || ''); if (e && !CO.EFFORTS.includes(e) && !KR.EFFORTS.includes(e) && !AG.EFFORTS.includes(e) && !OC.EFFORTS.includes(e) && !DSA.EFFORTS.includes(e) && !NV.EFFORTS.includes(e)) throw new HttpErr(400, 'Неизвестный уровень размышления'); s.effort = e; }
   if (steps !== undefined) s.maxSteps = steps;
   /* субагент по умолчанию: '' — как у главного агента (провайдер и модель), лимит шагов — от 1 до MAX_SUB_STEPS */
   if (b.subProvider !== undefined) {
@@ -322,6 +325,16 @@ async function models(c, b) {
       throw new HttpErr(e.status === 401 || e.auth || e.relogin ? 401 : e.verify || e.banned ? 403 : 502, e.human || e.message,
         { human: true, ...(e.needKey ? { needKey: true } : {}), ...(e.relogin || e.auth ? { relogin: true } : {}), ...(typeof e.verify === 'string' ? { verify: e.verify } : {}) });
     }
+  }
+  /* OpenCode: модели Zen и Go (каталог самого OpenCode — умения, цена), чей аккаунт, подписка Go и её лимиты.
+     Доступ подходит к концу — сначала обновляем; OpenCode сказал «истёк» — обновляем и спрашиваем ещё раз */
+  if (OC.isOpencode(base)) {
+    try {
+      let key = await c.ocKey(), r;
+      try { r = await OC.check(key, c.settings().ocAuth); }
+      catch (e) { if (!e.auth || !c.settings().ocAuth?.rt) throw e; key = await c.ocKey(true); r = await OC.check(key, c.settings().ocAuth); }
+      return r;
+    } catch (e) { throw new HttpErr(e.status === 401 || e.auth || e.relogin ? 401 : 502, e.human || e.message, { human: true, ...(e.needKey ? { needKey: true } : {}), ...(e.relogin || e.auth ? { relogin: true } : {}) }); }
   }
   /* Z Code: модели плана (каталог самого Z Code), чей аккаунт, план и лимиты Coding Plan */
   if (ZC.isZcode(base)) {
@@ -494,6 +507,29 @@ async function zcImport(c, b) {
   catch (e) { throw new HttpErr(e.status === 400 ? 400 : 502, e.human || e.message, { human: true }); }
   c.setZcAuth(r.auth, r.key);
   return { ok: true, plan: r.auth.plan, site: r.auth.site };
+}
+
+/* ---------- OpenCode: вход кодом устройства ----------
+   Приложение открывает страницу подтверждения opencode.ai/console/device в браузере пользователя (там он входит как
+   обычно и нажимает «Подтвердить»), а сервер сам спрашивает OpenCode «готово?» — ничего не вставляют. Дальше — чей
+   аккаунт и рабочее пространство (opencode.js → loginStart, account) */
+async function ocLogin(c) {
+  try {
+    return await OC.loginStart(c.u.id, async t => {
+      const info = await OC.account(t.access, t.org);
+      c.setOcAuth(OC.authFrom(t, { ...info, how: 'device' }), t.access);
+      return info.email || info.orgName;
+    });
+  } catch (e) { throw new HttpErr(502, e.human || e.message, { human: true }); }
+}
+/* «Ключ вручную»: API-ключ OpenCode (sk-…) — проверяем сразу */
+async function ocImport(c, b) {
+  let r;
+  try { r = await OC.importKey(String(b.text || '').slice(0, 20000)); }
+  catch (e) { throw new HttpErr(e.status === 400 ? 400 : 502, e.human || e.message, { human: true }); }
+  OC.loginStop(c.u.id);
+  c.setOcAuth(r.auth, r.key);
+  return { ok: true };
 }
 
 /* вход, который ждёт окна входа (сайт не узнал устройство): 15 минут */
@@ -806,6 +842,13 @@ async function api(req, res, url) {
       if (M === 'DELETE') { ZC.loginStop(u.id); return json(res, 200, { ok: true }); }
       break;
     case '/api/zcode/import': if (M === 'POST') return json(res, 200, await zcImport(chat, await jbody(req))); break;
+    /* OpenCode: вход кодом устройства (начать, как идёт, отменить) и API-ключ вручную */
+    case '/api/opencode/login':
+      if (M === 'POST') return json(res, 200, await ocLogin(chat));
+      if (M === 'GET') return json(res, 200, OC.loginOf(u.id));
+      if (M === 'DELETE') { OC.loginStop(u.id); return json(res, 200, { ok: true }); }
+      break;
+    case '/api/opencode/import': if (M === 'POST') return json(res, 200, await ocImport(chat, await jbody(req))); break;
     case '/api/qwen/login':
       if (M === 'POST') return json(res, 200, await qwenLogin(chat, await jbody(req)));
       if (M === 'DELETE') { delete chat.set.v.qwAuth; chat.set.save(); return json(res, 200, pubSettings(chat)); }
