@@ -705,15 +705,16 @@ export function fail(status, j, t, model) {
 
 /* ---------- поток ответа (SSE): data: {"response": {"candidates": [{"content": {"parts": […]}}], "usageMetadata": …}} ----------
    Части: текст (onText — по мере прихода), thought: true — размышления (блоки Claude закрывает подпись), functionCall —
-   вызов (у Gemini с подписью рядом). Ответ без SSE (массив JSON целиком) тоже разбираем */
-async function readStream(r, { onText, poke }) {
+   вызов (у Gemini с подписью рядом). Ответ без SSE (массив JSON целиком) тоже разбираем. Тем же читает обычный Gemini API
+   (opencode.js): там события без обёртки response, а ошибки в потоке переводит своя fail */
+export async function readStream(r, { onText, poke, fail: F = fail }) {
   let text = '', think = '', used = 0, cache = null, finish = '', tsig = '', tb = null, raw = '', lines = 0;
   const th = [], calls = [], dec = new TextDecoder();
   const sp = thinkSplit(d => { text += d; onText?.(d); }, d => { think += d; });
   const onData = x => {
     if (Array.isArray(x)) { x.forEach(onData); return; }
     if (!isObj(x)) return;
-    if (x.error) throw fail(+x.error.code || 500, x, JSON.stringify(x));
+    if (x.error) throw F(+x.error.code || 500, x, JSON.stringify(x));
     const R = x.response || x, cand = R.candidates?.[0] || {}, parts = Array.isArray(cand.content?.parts) ? cand.content.parts : [];
     const u = R.usageMetadata;
     if (u) used = (+u.promptTokenCount || 0) + (+u.candidatesTokenCount || 0) + (+u.thoughtsTokenCount || 0) || used;

@@ -8,7 +8,7 @@
    ─ POST /v1/embeddings            — у обычных OpenAI-совместимых провайдеров
    Обычные провайдеры (OpenAI, OpenRouter, Ollama, LM Studio, Coarena, свои адреса) — прозрачный прокси: тело запроса уходит
    как есть (temperature, max_tokens, response_format, logprobs…), подставляются только модель и ключ.
-   Qwen, DeepSeek, Kiro и Antigravity — через их адаптеры (как у агента): токены обновляются сами, инструменты и картинки
+   Qwen, DeepSeek, Kiro, Antigravity и OpenCode — через их адаптеры (как у агента): токены обновляются сами, инструменты и картинки
    переводятся в их формат. Сайты Qwen и DeepSeek хранят переписку у себя: шлюз помнит, какой ответ в каком их чате,
    и следующий запрос той же беседы продолжает тот же чат, отправляя только новое. Подписи размышлений Antigravity
    (без них думающая модель не продолжит после инструментов) шлюз тоже помнит и возвращает сам. */
@@ -25,6 +25,7 @@ import { isDeepSeek } from './deepseek.js';
 import * as KR from './kiro.js';
 import * as AG from './antigravity.js';
 import * as ZC from './zcode.js';
+import * as OC from './opencode.js';
 import * as CO from './coarena.js';
 import * as DSA from './dsapi.js';
 import * as NV from './nvidia.js';
@@ -32,7 +33,7 @@ import { tokens } from './ext.js';
 
 const BODY_MAX = 64 * 2 ** 20, IMG_MAX = 20 * 2 ** 20;
 const sleep = (ms, sig) => new Promise(ok => { const t = setTimeout(ok, ms); sig?.addEventListener('abort', () => { clearTimeout(t); ok(); }, { once: true }); });
-const isAdapter = b => isQwen(b) || isDeepSeek(b) || KR.isKiro(b) || AG.isAntigravity(b);
+const isAdapter = b => isQwen(b) || isDeepSeek(b) || KR.isKiro(b) || AG.isAntigravity(b) || OC.isOpencode(b);
 const isWeb = b => isQwen(b) || isDeepSeek(b);
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 const now = () => Math.floor(Date.now() / 1000);
@@ -104,7 +105,7 @@ export async function modelList(chat, k, { refresh = false } = {}) {
   const out = [], t = now();
   for (const p of r.providers || []) {
     if (!p.available || !allowed(k, p)) continue;
-    const thinkable = isQwen(p.base) || isDeepSeek(p.base) || KR.isKiro(p.base) || NV.isNvidia(p.base);
+    const thinkable = isQwen(p.base) || isDeepSeek(p.base) || KR.isKiro(p.base) || NV.isNvidia(p.base) || OC.isOpencode(p.base);
     for (const m of p.models || []) {
       const row = (id, extra) => ({ id: p.id + '/' + id, object: 'model', created: t, owned_by: p.id, name: m.name || m.id, provider: p.name,
         ...(m.context ? { context_length: m.context } : {}), ...(m.tool_calling != null ? { tool_calling: m.tool_calling } : {}), ...(m.tags ? { tags: m.tags } : {}), ...extra });
@@ -437,7 +438,7 @@ async function passthrough(res, X, { chat, prov, model, path, body, think = null
   res.end(b);
 }
 
-/* ---------- адаптер (Qwen, DeepSeek, Kiro, Antigravity): тот же вызов модели, что у агента ----------
+/* ---------- адаптер (Qwen, DeepSeek, Kiro, Antigravity, OpenCode): тот же вызов модели, что у агента ----------
    Изолированный «чат» поверх чата пользователя (как у субагента): ключи и входы провайдеров — его, а история —
    из запроса. Обновление токенов — через сам чат пользователя: два одновременных обновления одного входа не нужны */
 export function caller(chat, { base, model, think, effort, hist, conv, onDelta }) {
@@ -452,7 +453,7 @@ export function caller(chat, { base, model, think, effort, hist, conv, onDelta }
     push(e) { return e; }, update() {},
     webFiles(m) { return m._gwf || []; },
     qwenKey: f => chat.qwenKey(f), qwenToken: () => chat.qwenToken(),
-    krKey: f => chat.krKey(f), agKey: f => chat.agKey(f),
+    krKey: f => chat.krKey(f), agKey: f => chat.agKey(f), ocKey: f => chat.ocKey(f),
     dsToken: () => chat.dsToken(), dsRelogin: s => chat.dsRelogin(s),
     /* проверку «я не робот» запрос API ждать не может — её проходят в приложении */
     async waitCheck(e) { throw e; },
@@ -473,6 +474,8 @@ async function adapter(res, X, { chat, prov, model, think, body, label, legacy }
   let effort = '';
   if (KR.isKiro(base) && re && re !== 'none') effort = KR.EFFORTS.includes(re) ? re : EFFORT_MAP[re] || '';
   if (AG.isAntigravity(base) && re) effort = AG.EFFORTS.includes(re) ? re : re === 'none' ? 'minimal' : EFFORT_MAP[re] || '';
+  /* OpenCode: уровни как у моделей (none — «без размышления», если модель так умеет) */
+  if (OC.isOpencode(base) && re) effort = OC.EFFORTS.includes(re) ? re : EFFORT_MAP[re] || '';
   const scope = sha([X.k.uid, base, model].join('|'));
   const full = applyMemo(hist, scope);
   /* id беседы для кэша провайдера: от клиента (user, X-Session-Id) или по началу беседы */
@@ -512,7 +515,7 @@ async function adapter(res, X, { chat, prov, model, think, body, label, legacy }
   text = sent;
   /* запоминаем чат на сайте и подписи размышлений — по тому ответу, который получит (и пришлёт обратно) клиент */
   if (r.qw || r.ds || r.rs) memoPut(step(full, { role: 'assistant', content: text || null, ...(calls.length ? { tool_calls: calls } : {}) }),
-    { ...(r.qw ? { qw: r.qw } : {}), ...(r.ds ? { ds: r.ds } : {}), ...(r.rs && AG.isAntigravity(base) ? { rs: r.rs } : {}) });
+    { ...(r.qw ? { qw: r.qw } : {}), ...(r.ds ? { ds: r.ds } : {}), ...(r.rs && (AG.isAntigravity(base) || OC.isOpencode(base)) ? { rs: r.rs } : {}) });
   const finish = calls.length ? (body.functions && !body.tools ? 'function_call' : 'tool_calls') : 'stop';
   const outTok = tokens(text + JSON.stringify(calls));
   const used = +r.used || 0;

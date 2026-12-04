@@ -867,7 +867,7 @@ $('#c-save').onclick = async () => {
   try { window.personalComputerRoom && personalComputerRoom.sndUI(); } catch (x) {}
   if (!cfg.tts && window.personalComputerStop) personalComputerStop();
   const body = { base: $('#c-base').value.trim(), model: $('#c-model').value.trim(), sys: $('#c-sys').value.trim(), vis: $('#c-vis').checked, think: $('#c-think').checked, ...st };
-  if (isCo(body.base) || ((isKr(body.base) || isAg(body.base) || isDa(body.base) || isNv(body.base)) && !$('#f-effort').hidden)) body.effort = $('#c-effort').value;
+  if (isCo(body.base) || ((isKr(body.base) || isAg(body.base) || isDa(body.base) || isNv(body.base) || (window.isOc && isOc(body.base))) && !$('#f-effort').hidden)) body.effort = $('#c-effort').value;
   const k = $('#c-key').value.trim();
   if (k) body.key = k; else if (clearKey) body.clearKey = true;
   try {
@@ -976,7 +976,7 @@ $('#c-qmail').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $(
 $('#wa-out').onclick = async () => {
   const base = $('#c-base').value.trim().replace(/\/+$/, ''), w = webOf(base); if (!w) return;
   const act = base === String(srvSet?.base || '').replace(/\/+$/, '');
-  if (!await ask(w.name, 'Отключить аккаунт ' + w.name + '? ' + (w.zc ? 'Вход и API-ключ' : w.kiro || w.ag ? 'Доступ и ключ его обновления' : 'Токен' + (w === WEB.ds ? ', логин, пароль и cookies сайта' : w.pw ? ', email и хеш пароля' : '')) + ' сотрутся с сервера.' + (act ? ' Сейчас Personal Computer работает через него — без аккаунта модель отвечать не будет.' : ''), null, 'Отключить')) return;
+  if (!await ask(w.name, 'Отключить аккаунт ' + w.name + '? ' + (w.zc ? 'Вход и API-ключ' : w.kiro || w.ag || w.oc ? 'Доступ и ключ его обновления' : 'Токен' + (w === WEB.ds ? ', логин, пароль и cookies сайта' : w.pw ? ', email и хеш пароля' : '')) + ' сотрутся с сервера.' + (act ? ' Сейчас Personal Computer работает через него — без аккаунта модель отвечать не будет.' : ''), null, 'Отключить')) return;
   try {
     srvSet = await api('api/settings', { method: 'PUT', json: { forget: base } });
     provSaved = Object.fromEntries((srvSet.provs || []).map(p => [p.base, p])); provOpts();
@@ -1484,6 +1484,165 @@ window.zcHelp = function (k) {
     +'<p>Пароль вводится только на странице Z.ai — Personal Computer его не видит. API-ключ не истекает; войти снова понадобится, только если удалишь его в кабинете z.ai.</p>'
     +'<p class="hnote">С телефона окно откроется новой вкладкой: войди, нажми «Разрешить» и вернись сюда — вход уже завершится сам.</p>'};
   if(k==='tok')return{t:'Ключ вручную',h:'<p>Есть API-ключ z.ai или BigModel (вида <code>длинный_id.секрет</code>)? Вставь его — Personal Computer сам поймёт, чей он, и есть ли на аккаунте GLM Coding Plan. Подойдёт и строка <code>ZAI_API_KEY=…</code> или файл настроек целиком.</p><p>Ключ берут на z.ai → API Keys (или bigmodel.cn → API 密钥).</p>'};
+  return null};
+
+/* ---------- OpenCode (opencode.ai): вход кодом устройства в своём браузере ----------
+   Адрес провайдера и карточка аккаунта — здесь, а не в index.html: страница и так большая (webOf там спрашивает isOc).
+   Сервер просит у консоли OpenCode код устройства (как «opencode auth login» → «OpenCode account»), здесь страница
+   подтверждения opencode.ai/console/device открывается окошком в ТВОЁМ браузере: входишь как обычно, сверяешь код и
+   нажимаешь «Подтвердить». Наш сервер сам спрашивает OpenCode «готово?» — вставлять ничего не нужно. Дальше — модели
+   Zen и Go с умениями и ценой, подписка Go и её лимиты; здесь — только следим и показываем */
+window.isOc = b => { try { return /^(www\.)?opencode\.ai$/.test(new URL(String(b || '').trim()).hostname); } catch (e) { return false; } };
+WEB.oc = { k: 'oc', name: 'OpenCode', site: 'opencode.ai', url: 'https://opencode.ai', pw: false, oc: true };
+$('#wa-zc').insertAdjacentHTML('afterend', `<div class="wa-kr" id="wa-oc" hidden>
+  <div class="wa-g"><button class="pbtn gbtn" id="c-ocin" type="button"><i class="pi" aria-hidden="true"></i><span>Войти в OpenCode</span></button><button class="qm" type="button" data-help="ocin" aria-label="Как это работает">?</button></div>
+  <div class="wa-kw" id="wa-ow" role="status" hidden>
+    <p class="oc-code" style="margin:.2em 0 .5em">Код: <b id="wa-ocode" style="font:600 1.25em ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em;user-select:all"></b></p>
+    <ol class="wa-gs"><li id="wa-o1"></li><li id="wa-o2"></li></ol>
+    <div class="wa-ka"><a class="pbtn sm" id="wa-oopen" href="#" target="_blank" rel="noopener noreferrer"><i class="pi"></i><span>Открыть страницу входа</span></a><button class="wl" id="wa-ox" type="button">Отмена</button></div>
+  </div>
+  <small class="wst" id="c-ost"></small>
+</div>`);
+$('#zc-imp').insertAdjacentHTML('afterend', `<div class="kr-imp" id="oc-imp" hidden><label class="f">API-ключ OpenCode<textarea id="c-oimpt" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="sk-…"></textarea></label><button class="pbtn" id="c-oimp" type="button"><i class="pi"></i><span>Подключить</span></button><small class="wst" id="c-oist"></small></div>`);
+let ocP = false;
+const ocKeyHint0 = keyHint;
+keyHint = function () {
+  ocKeyHint0(); const oc = isOc($('#c-base').value); $('#wa-oc').hidden = !oc; $('#oc-imp').hidden = !oc;
+  $('#wa-tok').querySelector('.ft').textContent = oc || isZc($('#c-base').value) ? 'Ключ вручную' : 'Токен вручную';
+  if (oc !== ocP) { ocP = oc; ocReset(); }
+};
+const ost = (t, s) => { const h = $('#c-ost'); h.textContent = t || ''; if (s) h.dataset.s = s; else delete h.dataset.s; };
+let ocT = 0, ocGen = 0;
+window.ocReset = () => { clearTimeout(ocT); ocGen++; $('#wa-ow').hidden = true; ost(''); $('#c-ocin').disabled = false; };
+async function ocStart() {
+  ocReset();
+  const g = ocGen;
+  $('#c-ocin').disabled = true;
+  /* окно — сразу, в обработчике нажатия (иначе браузер заблокирует его как всплывающее), адрес — когда сервер его выдаст */
+  let win = null;
+  try { win = window.open('', 'oc-login', 'popup,width=560,height=780'); if (win) { try { win.document.title = 'Вход в OpenCode…'; win.document.body.style.cssText = 'font:16px system-ui;padding:24px;color:#555'; win.document.body.textContent = 'Открываю вход в OpenCode…'; } catch (e) {} } } catch (e) { win = null; }
+  ost('Прошу у OpenCode код входа…', 'wait');
+  let r;
+  try { r = await post('api/opencode/login', {}); }
+  catch (e) { try { win && win.close(); } catch (x) {} if (g === ocGen) { ocReset(); ost(e.message, 'err'); } return; }
+  if (g !== ocGen) { try { win && win.close(); } catch (x) {} return; }
+  let opened = false;
+  /* сначала адрес, потом отвязка: окно без opener браузер уже не даст перевести на другой сайт */
+  try { if (win && !win.closed) { win.location.replace(r.url); opened = true; try { win.opener = null; } catch (x) {} } } catch (e) {}
+  ocShow(r, opened);
+  ocT = setTimeout(() => ocPoll(g), 1500);
+}
+function ocShow(r, opened) {
+  $('#wa-ow').hidden = false; ost('Жду подтверждения в OpenCode…', 'wait');
+  $('#wa-ocode').textContent = r.code || '';
+  $('#wa-o1').textContent = (opened ? 'В открывшемся окне' : 'Открой страницу входа и в ней') + ' войди в OpenCode (GitHub, Google или почта), проверь, что код там тот же, и нажми «Подтвердить» (Approve).';
+  $('#wa-o2').textContent = 'Больше ничего не нужно: как только подтвердишь, вход завершится сам, а окно можно закрыть.' + (r.exp ? ' Код действует до ' + new Date(r.exp).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) + '.' : '');
+  const a = $('#wa-oopen'); a.href = r.url; a.lastChild.textContent = opened ? 'Открыть страницу входа снова' : 'Открыть страницу входа';
+}
+async function ocPoll(g) {
+  if (g !== ocGen) return;
+  let r;
+  try { r = await api('api/opencode/login'); } catch (e) { ocT = setTimeout(() => ocPoll(g), 3000); return; }
+  if (g !== ocGen) return;
+  if (r.state === 'wait' || r.state === 'save') {
+    if (r.state === 'save') ost('Подключаю аккаунт: рабочее пространство, подписка и модели…', 'wait');
+    ocT = setTimeout(() => ocPoll(g), r.state === 'save' ? 700 : 1500);
+    return;
+  }
+  ocReset();
+  if (r.state === 'ok') {
+    const msg = r.msg || 'OpenCode подключён.';
+    ost(msg, 'ok'); window.sfx && sfx('recv');
+    loggedIn().then(() => ost(msg, 'ok'));
+  } else ost(r.msg || 'Вход не состоялся — нажми «Войти в OpenCode» ещё раз.', 'err');
+}
+$('#c-ocin').onclick = () => ocStart();
+$('#wa-ox').onclick = () => { ocReset(); api('api/opencode/login', { method: 'DELETE' }).catch(() => {}); };
+/* закрыли настройки — следить перестаём (сервер доведёт вход сам); открыли снова, а вход ещё идёт — показываем шаги */
+$('#dlg').addEventListener('close', () => ocReset());
+async function ocResume(on) {
+  const g = ocGen;
+  let r; try { r = await api('api/opencode/login'); } catch (e) { return; }
+  if (g !== ocGen || !(r.state === 'wait' || r.state === 'save') || !isOc($('#c-base').value)) return;
+  if (on) { $('#wa').classList.add('swap'); $('#wa-swap').setAttribute('aria-expanded', 'true'); }
+  $('#c-ocin').disabled = true;
+  ocShow(r, true); ocT = setTimeout(() => ocPoll(g), 300);
+}
+/* «Ключ вручную»: API-ключ OpenCode (sk-…) — сервер проверит его сразу */
+$('#c-oimp').onclick = async () => {
+  const t = $('#c-oimpt').value.trim(), st = $('#c-oist'), b = $('#c-oimp');
+  const say = (x, s) => { st.textContent = x; if (s) st.dataset.s = s; else delete st.dataset.s; };
+  if (!t) { say('Вставь API-ключ OpenCode (opencode.ai → Zen → API Keys)', 'err'); return; }
+  b.disabled = true; say('Проверяю ключ…', 'wait');
+  try { await post('api/opencode/import', { text: t }); $('#c-oimpt').value = ''; $('#wa-tok').open = false; say(''); await loggedIn(); ost('OpenCode подключён по API-ключу.', 'ok'); }
+  catch (e) { say(e.message, 'err'); }
+  finally { b.disabled = false; }
+};
+/* проверка: аккаунт, рабочее пространство, подписка Go и её лимиты — в карточке, модели Zen и Go — с умениями и ценой */
+const ocLoadModels0 = loadModels;
+loadModels = async function () {
+  const base = $('#c-base').value.trim().replace(/\/+$/, ''), h = $('#mh');
+  if (!isOc(base)) return ocLoadModels0();
+  const t = ++mt;
+  qwInfo = {}; waState('wait'); h.textContent = ''; delete h.dataset.s;
+  try {
+    const r = await post('api/models', { base }); if (t !== mt) return;
+    mdl = r.models.slice(); qwInfo = Object.fromEntries((r.info || []).map(m => [m.id, { ...m, by: m.go ? 'OpenCode Go' : m.free ? 'бесплатные' : 'OpenCode Zen' }]));
+    const act = isOc(srvSet && srvSet.base);
+    waState('ok', { who: r.login || (r.how === 'key' ? 'API-ключ OpenCode' : 'Аккаунт OpenCode'), sub: [r.org ? 'пространство ' + r.org : '', r.go ? 'подписка OpenCode Go' : r.go === false ? 'без подписки Go — Zen по балансу и бесплатные' : '', r.how === 'key' ? 'ключ вручную' : act ? 'доступ обновляется сам' : '', act ? '' : 'нажми «Сохранить», чтобы работать через OpenCode', r.live ? '' : 'список моделей — основной (OpenCode свой не прислал)'].filter(Boolean).join(' · ') });
+    agQuota(r.quota);
+    if (r.quota && r.quota.length) $('#wa-ql').textContent = r.go ? 'Лимиты OpenCode Go' : 'Лимиты';
+    const cur = mi().value.trim(); if (mdl.length && (!cur || !mdl.includes(cur))) mi().value = r.def || mdl[0];
+    provNew = false; qwThink(); ocHint();
+    ocResume(true);
+  } catch (e) {
+    if (t !== mt) return; mdl = []; agQuota(null);
+    if (e.j && e.j.needKey) { waState('none'); ocResume(false); return; }
+    waState('bad', { msg: e.message });
+    ocResume(false);
+  }
+};
+/* глубина: из умений выбранной модели; «без размышления» — переключатель (где модель это умеет) */
+const ocEffort0 = window.coEffort;
+window.coEffort = () => {
+  if (!isOc($('#c-base').value)) return ocEffort0();
+  const sel = $('#c-effort'), m = qwInfoOf(), list = (m && m.efforts ? m.efforts : []).filter(e => e !== 'none');
+  sel.textContent = ''; for (const e of list) sel.add(new Option(krNames[e] || e, e));
+  sel.value = list.includes(effortVal) ? effortVal : list.includes('medium') ? 'medium' : list.includes('high') ? 'high' : list[0] || '';
+  $('#f-effort').hidden = !list.length || (!$('#c-think').checked && !(m && m.must));
+};
+$('#c-think').addEventListener('change', () => { if (isOc($('#c-base').value)) coEffort(); });
+const ocThink0 = qwThink;
+qwThink = function () { ocThink0(); if (isOc($('#c-base').value)) { coEffort(); ocHint(); } };
+/* сменили провайдера на OpenCode впервые — размышление включено, как у самого OpenCode */
+prov.addEventListener('change', () => { if (isOc(provBase(prov.value)) && provNew) $('#c-think').checked = true; });
+/* под полем модели: имя, цена (или «бесплатно», или «подписка Go»), картинки и PDF, размышление, контекст */
+const ocUsd = x => '$' + (+x).toLocaleString('ru-RU', { maximumFractionDigits: 2 });
+function ocHint() {
+  const m = qwInfoOf(), h = $('#mh');
+  if (!isOc($('#c-base').value) || h.dataset.s === 'err') return;
+  if (!m) { if (mdl.length) { h.textContent = 'Такой модели нет в OpenCode' + (/^go\//.test(mi().value.trim()) ? ' (модели go/… — только с подпиской Go)' : '') + ' — выбери из списка'; h.dataset.s = 'err'; } return; }
+  const pr = m.go ? 'по подписке Go' : m.free ? 'бесплатно' : m.price && m.price.in != null ? ocUsd(m.price.in) + ' / ' + ocUsd(m.price.out) + ' за 1 млн токенов' : '';
+  const ctx = m.ctx ? 'контекст ' + (m.ctx >= 1e6 ? (Math.round(m.ctx / 1e5) / 10).toLocaleString('ru-RU') + ' млн' : Math.round(m.ctx / 1000) + ' тыс.') + ' токенов' : '';
+  h.textContent = [m.name, pr, m.img ? (m.pdf ? 'видит картинки и PDF' : 'видит картинки') : 'без картинок', m.must ? 'думает всегда' : m.think ? '' : 'без размышлений', ctx, m.beta ? 'бета' : ''].filter(Boolean).join(' · ');
+  h.dataset.s = 'ok';
+}
+mi().addEventListener('input', () => { if (isOc($('#c-base').value)) { delete $('#mh').dataset.s; ocHint(); } });
+/* справка OpenCode под «?» */
+window.ocHelp = function (k) {
+  if(k==='wa')return{t:'Аккаунт OpenCode',h:(waNote?'<p class="hbad">'+esc(waNote)+'</p>':'')
+    +'<p>OpenCode — открытый агент для программирования. У него свой доступ к моделям: <b>OpenCode Zen</b> — Claude, GPT, Gemini, DeepSeek, GLM, Kimi и другие по балансу аккаунта (есть и бесплатные — они помечены «бесплатно»), и подписка <b>OpenCode Go</b> — модели go/… по лимитам подписки (окно 5 часов, неделя, месяц — сколько осталось, видно в карточке).</p>'
+    +'<p>Personal Computer входит в твой аккаунт так же, как сам OpenCode, и зовёт каждую модель её родным API — прямо со своего сервера, без сторонних шлюзов. Инструменты (команды, файлы, MCP) модель вызывает по-настоящему, свои размышления помнит между шагами, а длинные задачи дешевле за счёт кеша промпта.</p>'
+    +'<p>Цена модели и что она умеет — под полем «Модель» и в окне выбора модели.</p>'};
+  if(k==='ocin')return{t:'Вход в OpenCode',h:'<ol><li>Нажми «Войти в OpenCode» — откроется страница opencode.ai в твоём браузере, а здесь появится код.</li><li>Войди как обычно (GitHub, Google или почта), проверь, что код на странице тот же, и нажми «Подтвердить». Если рабочих пространств несколько — выбери нужное.</li><li>Всё. Вставлять ничего не нужно: сервер сам узнаёт у OpenCode, что ты подтвердил, и подключает аккаунт.</li></ol>'
+    +'<p>Пароль вводится только на opencode.ai — Personal Computer его не видит. Доступ обновляется сам, а ключ его обновления хранится на твоём сервере зашифрованным.</p>'
+    +'<p class="hnote">С телефона страница откроется новой вкладкой: подтверди вход и вернись сюда — он уже завершится сам.</p>'};
+  if(k==='tok')return{t:'Ключ вручную',h:'<p>Есть API-ключ OpenCode (начинается с <code>sk-</code>)? Вставь его — Personal Computer проверит ключ и сам узнает, есть ли подписка Go. Подойдёт и строка <code>OPENCODE_API_KEY=…</code>.</p><p>Ключ создают на opencode.ai → Zen → API Keys. Он не истекает; войти снова понадобится, только если удалишь его.</p>'};
+  if(k==='effort'){const m=window.qwInfoOf?qwInfoOf():null,l=m&&m.efforts?m.efforts.filter(e=>e!=='none'):[];
+    return{t:'Глубина размышления',h:'<p>Чем глубже модель думает, тем лучше решает сложное — и тем дольше отвечает и дороже обходится (или быстрее тратит лимит Go).</p>'
+      +(l.length?'<p>У '+esc(m.name||m.id)+' глубина: '+l.map(e=>esc((krNames[e]||e).toLowerCase())).join(', ')+'.</p>':'')
+      +'<p>Personal Computer передаёт глубину так, как понимает выбранная модель (у Claude, GPT, Gemini и остальных — по-своему), а если модель её не приняла — повторяет без неё.</p>'}}
+  if(k==='think')return{t:'Размышление',h:'<p>Модель сначала думает, потом отвечает: умнее, но дольше и дороже. Некоторые модели думают всегда — у них переключатель не выключается, остаётся только глубина.</p><p>Размышления по шагам — в окне по долгому нажатию на компьютер.</p>'};
   return null};
 
 /* ---------- DeepSeek API (api.deepseek.com): официальный API по ключу ----------

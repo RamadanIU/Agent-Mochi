@@ -18,6 +18,7 @@ import * as CO from './coarena.js';
 import * as KR from './kiro.js';
 import * as AG from './antigravity.js';
 import * as ZC from './zcode.js';
+import * as OC from './opencode.js';
 import * as DSA from './dsapi.js';
 import * as NV from './nvidia.js';
 import { deviceId as dsDeviceId } from './webcheck.js';
@@ -437,6 +438,12 @@ export class Chat extends EventEmitter {
         if (t && !m.named && !m.del) { Object.assign(m, { title: t, named: 1 }); this.metaChanged(); }
         return;
       }
+      /* OpenCode: тот же модель и тот же API, без размышления — название короткое */
+      if (OC.isOpencode(S.base)) {
+        const t = cleanTitle(await OC.ask({ token: await this.ocKey(), auth: this.settings().ocAuth, model: S.model, prompt: TITLE_SYS + '\n\n' + text, signal: AbortSignal.timeout(90000) }));
+        if (t && !m.named && !m.del) { Object.assign(m, { title: t, named: 1 }); this.metaChanged(); }
+        return;
+      }
       if (isWeb(S.base)) {
         const q = { model: S.model, prompt: TITLE_SYS + '\n\n' + text, signal: AbortSignal.timeout(90000) };
         const t = cleanTitle(isQwen(S.base) ? await qwenAsk({ key: await this.qwenKey(), ...this.qwState(), ...q }) : await dsAsk({ key: this.dsToken(), ...this.dsState(), ...q }));
@@ -527,7 +534,7 @@ export class Chat extends EventEmitter {
   /* o.dsThink — запрос к DeepSeek API с размышлением: каждому ответу модели — его reasoning_content (см. ниже) */
   /* o.nvRs === false — NVIDIA не принял размышления в истории: шлём без них */
   wire(o = {}) {
-    const S = this.settings(), H = this.doc.v.hist, co = CO.isCoarena(S.base), ag = AG.isAntigravity(S.base) || ZC.isZcode(S.base), key = rsKey(S);
+    const S = this.settings(), H = this.doc.v.hist, co = CO.isCoarena(S.base), ag = AG.isAntigravity(S.base) || ZC.isZcode(S.base) || OC.isOpencode(S.base), key = rsKey(S);
     const da = DSA.isDsApi(S.base), daBase = String(S.base || '').trim().replace(/\/+$/, '') + '|', nv = NV.isNvidia(S.base);
     /* модель DeepSeek только для текста (V4 Pro) — картинки и PDF не шлём: они лежат в inbox/, агент откроет их инструментами.
        NVIDIA: картинки — только моделям со зрением, PDF не принимает ни одна (файл лежит в inbox/, агент прочтёт его сам) */
@@ -848,6 +855,7 @@ export class Chat extends EventEmitter {
       if (ZC.isZcode(this.settings().base) && ZC.modelInfo(this.settings().model)?.img === false) return 'Ошибка: эта модель GLM не видит картинки — смотреть нечем. Опиши файл по метаданным (run_command: file, identify) или скажи пользователю, что для картинок нужна модель GLM с «V» в названии (например, GLM-4.6V).';
       if (NV.isNvidia(this.settings().base) && !NV.modelInfo(this.settings().model)?.img) return 'Ошибка: эта модель NVIDIA (' + this.settings().model + ') работает только с текстом — смотреть картинку нечем. Опиши файл по метаданным (run_command: file, identify) или скажи пользователю, что картинки видят модели со зрением (в настройках → Модель они помечены «картинки»).';
       if (DSA.isDsApi(this.settings().base) && DSA.modelInfo(this.settings().model)?.img === false) return 'Ошибка: эта модель DeepSeek (' + this.settings().model + ') работает только с текстом — смотреть картинку нечем. Опиши файл по метаданным (run_command: file, identify) или скажи пользователю, что картинки видит модель deepseek-flash (настройки → Модель).';
+      if (OC.isOpencode(this.settings().base) && OC.catInfo(this.settings().model)?.img === false) return 'Ошибка: эта модель OpenCode (' + this.settings().model + ') работает только с текстом — смотреть картинку нечем. Опиши файл по метаданным (run_command: file, identify) или скажи пользователю, что картинки видят модели, помеченные в настройках → Модель «картинки» (Claude, GPT, Gemini и другие).';
       if (AG.isAntigravity(this.settings().base) && AG.modelInfo(this.settings().model)?.img === false) return 'Ошибка: эта модель Antigravity не видит картинки — смотреть нечем. Опиши файл по метаданным (run_command: file, identify) или скажи пользователю, что для картинок нужна модель Gemini или Claude.';
       if (!isWeb(this.settings().base) && (this.settings().vis === false || this.noVis >= 2)) return 'Ошибка: эта модель не видит картинки (или зрение выключено в настройках) — смотреть нечем. Опиши файл по метаданным (run_command: file, identify) или скажи пользователю, что нужна модель со зрением.';
       if (!String(a.path || '').trim()) return 'Ошибка: нет параметра path';
@@ -1049,6 +1057,23 @@ export class Chat extends EventEmitter {
           if (!e.auth) throw e;
           if (again || !this.settings().agAuth?.rt) throw Object.assign(e, { human: (e.status === 403 && !/истёк/.test(e.human || '') ? e.human : 'Доступ к Antigravity истёк, а обновить его не вышло.') + ' Войди снова: настройки → Модель → Antigravity.' });
           again = true;
+        }
+      }
+    }
+    /* OpenCode (opencode.ai): модели Zen и Go родным для каждой API (chat-completions, messages, responses, Gemini);
+       доступ по входу живёт ограниченно — обновляем заранее, а если OpenCode сказал «доступ истёк» — обновляем и
+       повторяем, пока пользователь ничего не увидел */
+    if (OC.isOpencode(S.base)) {
+      for (let again = false; ; again = true) {
+        const key = await this.ocKey(again);
+        if (!key) throw Object.assign(new Error('нет входа в OpenCode'), { human: 'Сначала войди в OpenCode: настройки → Модель → «OpenCode» → «Войти в OpenCode».', detail: '' });
+        this.partial = '';
+        try {
+          return await OC.turn({ token: key, auth: this.settings().ocAuth, model: S.model, sys, tools, msgs: this.wire(), think: !!S.think, effort: S.effort,
+            conv: this.u.id + ':' + this.cid, signal: sig, onText: d => { this.partial += d; this.emit('delta', d, this.cid); } });
+        } catch (e) {
+          if (!e.auth || sig.aborted || this.partial) throw e;
+          if (again || !this.settings().ocAuth?.rt) throw Object.assign(e, { human: this.settings().ocAuth?.how === 'key' ? 'OpenCode больше не принимает этот API-ключ. Вставь новый: настройки → Модель → OpenCode → «Ключ вручную».' : 'Доступ к OpenCode истёк, а обновить его не вышло. Войди снова: настройки → Модель → OpenCode.' });
         }
       }
     }
@@ -1266,6 +1291,38 @@ export class Chat extends EventEmitter {
     if (token !== undefined) {
       if (AG.isAntigravity(s.base)) s.key = token;
       P[AG.AG_BASE] = { ...(P[AG.AG_BASE] || {}), key: token, model: P[AG.AG_BASE]?.model || (AG.isAntigravity(s.base) ? s.model : '') || '' };
+    }
+    this.set.save();
+  }
+
+  /* ---------- доступ к OpenCode: по входу — короткий, обновляем по refresh-токену (opencode.js → refresh) ----------
+     Меньше 5 минут — обновляем перед запросом; force — OpenCode сказал «доступ истёк». OpenCode каждый раз выдаёт
+     новый refresh-токен: обновление одно на пользователя, а новый токен сразу сохраняется. API-ключ не истекает */
+  ocToken() { const S = this.settings(); return OC.isOpencode(S.base) ? S.key : (S.provs || {})[OC.OC_BASE]?.key || ''; }
+  async ocKey(force) {
+    const a = this.settings().ocAuth, key = this.ocToken();
+    if (!a?.rt) return key;
+    if (!force && key && OC.tokenLeft(a) > 300e3) return key;
+    if (!this.ocRenew) this.ocRenew = (async () => {
+      try { const r = await OC.refresh(a); this.setOcAuth(r.auth, r.token); return r.token; }
+      finally { this.ocRenew = null; }
+    })();
+    try { return await this.ocRenew; }
+    catch (e) {
+      /* пока ждали, вход обновили (или вошли заново) — берём новый доступ */
+      const b = this.settings().ocAuth;
+      if (b?.rt && b.rt !== a.rt && this.ocToken() !== key) return this.ocToken();
+      if (!force && !e.relogin && key && OC.tokenLeft(a) > 0) return key;
+      throw e;
+    }
+  }
+  /* вход в OpenCode: auth — кто, рабочее пространство и что нужно для обновления (ocAuth), token — доступ или API-ключ */
+  setOcAuth(auth, token) {
+    const s = this.set.v, P = s.provs ||= {};
+    if (auth) s.ocAuth = auth;
+    if (token !== undefined) {
+      if (OC.isOpencode(s.base)) s.key = token;
+      P[OC.OC_BASE] = { ...(P[OC.OC_BASE] || {}), key: token, model: P[OC.OC_BASE]?.model || (OC.isOpencode(s.base) ? s.model : '') || '' };
     }
     this.set.save();
   }
