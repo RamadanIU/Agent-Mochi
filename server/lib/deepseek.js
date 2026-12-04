@@ -38,7 +38,7 @@
    отвечает RISK_DEVICE_DETECTED. Поэтому отпечаток берём только настоящий — из браузера на сервере (webcheck.js)
    или из твоего браузера (закладка «Войти через Google» приносит его вместе с токеном). */
 import crypto from 'node:crypto';
-import { apiFetch, cfBlock } from './net.js';
+import { apiFetch, cfBlock, idleMs as idleDef, idleText } from './net.js';
 import * as W from './webid.js';
 import { ident, locOf } from './webid.js';
 import { callParser, wrapInstr, freshContent, render, anchorOf, names, sysHash, clip, NUDGE, dayOf, attach as attachFiles } from './webchat.js';
@@ -637,7 +637,7 @@ const instr = (sys, tools, upd) => wrapInstr(sys, tools, upd, { site: SITE, extr
 
 /* ---------- шаг агента ----------
    hist — история чата (с метками _ds), sys и tools — как для обычной модели. → { text, calls, used, ds } */
-export async function turn({ key, st, save, think, sys, tools, hist, signal, onText, getFiles, idleMs = 180000 }) {
+export async function turn({ key, st, save, think, sys, tools, hist, signal, onText, getFiles, idleMs = idleDef() }) {
   const token = parseToken(key);
   if (!token) throw dErr('Подключи аккаунт DeepSeek в настройках → Модель — без него модель не ответит.', { status: 401 });
   const cl = client(token, st, save);
@@ -666,8 +666,8 @@ export async function turn({ key, st, save, think, sys, tools, hist, signal, onT
     content += att.note;
     /* «тишина» дольше idleMs — модель зависла */
     const idle = new AbortController();
-    let it = setTimeout(() => idle.abort(), idleMs);
-    const poke = () => { clearTimeout(it); it = setTimeout(() => idle.abort(), idleMs); };
+    let it = idleMs > 0 ? setTimeout(() => idle.abort(), idleMs) : null;
+    const poke = () => { clearTimeout(it); if (idleMs > 0) it = setTimeout(() => idle.abort(), idleMs); };
     const sig = AbortSignal.any([signal, idle.signal]);
     const P = callParser(s => { shown = true; onText?.(s); });
     try {
@@ -696,12 +696,12 @@ export async function turn({ key, st, save, think, sys, tools, hist, signal, onT
       if (signal.aborted) throw e;
       if (e.status === 401) acache.delete(token);
       /* проверку посреди ответа (после продолжения) показываем так же: агент подождёт её и повторит шаг */
-      if (idle.signal.aborted) e = dErr('DeepSeek не отвечает уже ' + Math.round(idleMs / 60000) + ' мин. Нажми «Повторить».', { net: true });
+      if (idle.signal.aborted) e = dErr(idleText('DeepSeek'), { idle: true });
       const final = e.waf || e.muted || e.captcha || e.status === 401 || e.status === 429;
       /* продолжить старый чат не вышло (его удалили на сайте, ветка битая, переполнен) — новый чат со всей перепиской */
-      if (an && !shown && !e.net && !final && !fresh) { fresh = true; continue; }
+      if (an && !shown && !e.net && !e.idle && !final && !fresh) { fresh = true; continue; }
       /* пустой ответ или «слишком длинно» в новом чате — сайт не переварил сообщение: короче */
-      if (!an && !shown && (e.empty || e.long) && max > 20000) { max = Math.floor(max / 2); continue; }
+      if (!an && !shown && !e.idle && (e.empty || e.long) && max > 20000) { max = Math.floor(max / 2); continue; }
       /* сеть или перегрузка: ещё раз, пока пользователь ничего не увидел */
       if (!shown && attempt < 2 && (e.net || e.status >= 500)) { await sleep([3000, 10000][attempt], signal); if (signal.aborted) throw e; continue; }
       throw e;

@@ -9,7 +9,7 @@ import { CFG } from './config.js';
 import { Doc, ensureDir, rid, writeJSONSync, readJSON } from './store.js';
 import { runCmd, fileCmd, agentInfo } from './runner-client.js';
 import { userDir, pullFile, storeFile, dropFids, sz } from './files.js';
-import { apiFetch, cfBlock, cfMessage } from './net.js';
+import { apiFetch, cfBlock, cfMessage, silence, idleText } from './net.js';
 import { agentNote } from './proxy.js';
 import { isQwen, turn as qwenTurn, ask as qwenAsk, renew as qwenRenew, tokenLeft, parseToken, QWEN_BASE, CHECK as QW_CHECK } from './qwen.js';
 import { isDeepSeek, turn as dsTurn, ask as dsAsk, parseToken as dsParse, signin as dsSignin, forget as dsForget, DS_BASE, CHECK as DS_CHECK } from './deepseek.js';
@@ -1079,10 +1079,10 @@ export class Chat extends EventEmitter {
       const ch = cacheHints(S.base, S.model, this.cacheKey());
       const h = { 'Content-Type': 'application/json' };
       if (S.key) h.Authorization = 'Bearer ' + S.key;
-      /* «тишина» дольше 3 минут — модель зависла */
-      const idle = new AbortController();
-      let it = setTimeout(() => idle.abort(), 180000);
-      const poke = () => { clearTimeout(it); it = setTimeout(() => idle.abort(), 180000); };
+      /* тишина: модель может долго не присылать ни байта (пишет большой файл — вызов инструмента приходит одним куском
+         в конце) — не обрываем: через 3 минуты один раз говорим, что ждём, а обрываем только после CFG.modelIdleMin */
+      const idle = silence({ onLong: d => { if (!sig.aborted) this.push({ kind: 'note', text: 'Модель молчит уже ' + d + ' — скорее всего, пишет большой ответ целиком. Жду, не прерываю; остановить — «Стоп».' }); } });
+      const poke = idle.poke;
       const signal = AbortSignal.any([sig, idle.signal]);
       try {
         const url = (co ? CO.apiBase(S.base) : zc ? ZC.apiBase(S.zcAuth) : da ? DSA.apiBase(S.base) : nv ? NV.apiBase() : S.base.replace(/\/+$/, '')) + '/chat/completions';
@@ -1186,11 +1186,12 @@ export class Chat extends EventEmitter {
         return out;
       } catch (e) {
         if (sig.aborted) throw abortErr();
-        const net = e instanceof TypeError || idle.signal.aborted || e.name === 'AbortError';
-        if (net && attempt < 3) { await sleep([3000, 10000, 30000][attempt], sig); if (sig.aborted) throw abortErr(); continue; }
-        if (net) throw Object.assign(new Error(idle.signal.aborted ? 'Модель не отвечает уже 3 минуты. Нажми «Повторить».' : 'Не достучался до модели (' + (e.cause?.code || e.message) + '). ' + (e.proxy ? 'Проверь прокси: настройки → Сервер → «Прокси» → «Проверить».' : 'Проверь адрес API в настройках.')), { detail: '' });
+        const net = e instanceof TypeError || idle.fired() || e.name === 'AbortError';
+        /* сеть подвела — повторяем; оборвали по тишине — нет: долгий ответ начался бы заново */
+        if (net && !idle.fired() && attempt < 3) { await sleep([3000, 10000, 30000][attempt], sig); if (sig.aborted) throw abortErr(); continue; }
+        if (net) throw Object.assign(new Error(idle.fired() ? idleText() : 'Не достучался до модели (' + (e.cause?.code || e.message) + '). ' + (e.proxy ? 'Проверь прокси: настройки → Сервер → «Прокси» → «Проверить».' : 'Проверь адрес API в настройках.')), { detail: '' });
         throw e;
-      } finally { clearTimeout(it); }
+      } finally { idle.stop(); }
     }
   }
 

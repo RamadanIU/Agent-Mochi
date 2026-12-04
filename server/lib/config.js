@@ -54,4 +54,8 @@ export const CFG = {
   siteKey: env.PERSONALCOMPUTER_SITE_KEY || '',
   siteUser: env.PERSONALCOMPUTER_SITE_USER || '',
   siteTimeoutMin: Math.max(1, +env.PERSONALCOMPUTER_SITE_TIMEOUT_MIN || 40),
+  /* сколько минут модель может молчать посреди ответа, прежде чем считаем связь оборванной. Модель может долго не
+     присылать ни байта (пишет файл целиком: многие API отдают вызов инструмента одним куском в конце) — поэтому с запасом;
+     0 — не обрывать никогда (остановить можно кнопкой «Стоп») */
+  modelIdleMin: env.PERSONALCOMPUTER_MODEL_IDLE_MIN === '0' ? 0 : Math.max(0.05, +env.PERSONALCOMPUTER_MODEL_IDLE_MIN || 20),
 };
