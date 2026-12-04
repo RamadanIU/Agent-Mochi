@@ -58,7 +58,7 @@
 /* окна и панели, получающие фокус целиком (для клавиатуры), рамку не рисуют — фокус виден на их содержимом */
 :root[data-theme=modern] [tabindex="-1"]:focus-visible,:root[data-theme=modern] dialog:focus-visible,:root[data-theme=modern] .fx-win:focus-visible,:root[data-theme=modern] .fx-main:focus-visible,:root[data-theme=modern] .chist:focus-visible,:root[data-theme=modern] .jr:focus-visible,:root[data-theme=modern] .fx-menu:focus-visible{outline:none}
 :root[data-theme=modern] ::selection{background:color-mix(in srgb,var(--hi) 28%,transparent)}
-:root[data-theme=modern] .px,:root[data-theme=modern] .ic,:root[data-theme=modern] .go,:root[data-theme=modern] .m.u,:root[data-theme=modern] .m.a,:root[data-theme=modern] .m.e,:root[data-theme=modern] .fc,:root[data-theme=modern] .chip,:root[data-theme=modern] .keys button,:root[data-theme=modern] .bar textarea,:root[data-theme=modern] .bar input,:root[data-theme=modern] .f input,:root[data-theme=modern] .f textarea,:root[data-theme=modern] .f select,:root[data-theme=modern] #ml,:root[data-theme=modern] .row .p,:root[data-theme=modern] .fc .fb button,:root[data-theme=modern] .empty{box-shadow:none}
+:root[data-theme=modern] .px,:root[data-theme=modern] .ic,:root[data-theme=modern] .go,:root[data-theme=modern] .m.u,:root[data-theme=modern] .m.a,:root[data-theme=modern] .m.e,:root[data-theme=modern] .fc,:root[data-theme=modern] .chip,:root[data-theme=modern] .keys button,:root[data-theme=modern] .bar textarea,:root[data-theme=modern] .bar input,:root[data-theme=modern] .f input,:root[data-theme=modern] .f textarea,:root[data-theme=modern] .f select,:root[data-theme=modern] .row .p,:root[data-theme=modern] .fc .fb button,:root[data-theme=modern] .empty{box-shadow:none}
 :root[data-theme=modern] .pi{transition:transform .25s var(--ez)}
 :root[data-theme=modern] *{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--fg) 22%,transparent) transparent}
 @media(pointer:fine){
@@ -446,9 +446,6 @@
 :root[data-theme=modern] .eye,:root[data-theme=modern] dialog .eye{width:40px;height:40px;margin:0;border-radius:10px;background:var(--field);color:var(--mut);box-shadow:inset 0 0 0 1px var(--bd)}
 :root[data-theme=modern] dialog .eye .pi{width:18px;height:18px;--ico:var(--m-eye)}
 :root[data-theme=modern] dialog .eye[aria-pressed=true]{background:var(--acc);color:var(--onacc);box-shadow:none}
-:root[data-theme=modern] dialog #ml{margin:6px 0 0;padding:4px;border-radius:12px;background:var(--card);font:400 13.5px/1.3 var(--sans);box-shadow:0 0 0 1px var(--bd),var(--sh-m)}
-:root[data-theme=modern] #ml div{padding:8px 10px;border-radius:8px;font-family:var(--mono);font-size:13px}
-:root[data-theme=modern] #ml div:hover,:root[data-theme=modern] #ml div:active{background:var(--s2);color:var(--fg)}
 :root[data-theme=modern] #mh,:root[data-theme=modern] #sh,:root[data-theme=modern] #sah{margin:8px 0 0;gap:8px;font:400 12.5px/1.45 var(--sans);color:var(--mut)}
 :root[data-theme=modern] #mh::before,:root[data-theme=modern] #sh::before,:root[data-theme=modern] #sah::before{width:7px;height:7px;border-radius:50%;transform:translateY(-1px)}
 :root[data-theme=modern] #mh[data-s=wait]::before,:root[data-theme=modern] #sah[data-s=wait]::before{background:var(--hi);animation:mdpulse 1s var(--ez) infinite}
@@ -966,5 +963,56 @@
 :root[data-theme=modern] .bwhy b{color:var(--fg);font-weight:600}
 :root[data-theme=modern] .bact{gap:8px}
 @media(max-width:400px){:root[data-theme=modern] .bb{padding:14px 14px 16px}:root[data-theme=modern] #boot-pet{width:64px;height:64px;margin:0}:root[data-theme=modern] .bcrt{font-size:11.5px}}
+
+/* ---------- окно выбора модели (кнопка «Список» у поля «Модель» и у субагента) — только токены темы ---------- */
+:root[data-theme=modern]{--mp-find:var(--m-search);--mp-list:var(--m-listv)}
+:root[data-theme=modern] .mpo{gap:7px;height:40px;margin:0;padding:0 13px;border-radius:10px;background:var(--field);color:var(--fg);font:500 13px/1 var(--sans);box-shadow:inset 0 0 0 1px var(--bd)}
+:root[data-theme=modern] .mpo .pi{width:16px;height:16px}
+:root[data-theme=modern] .mpb{margin:6px 0 0;padding:8px 38px 8px 12px;border-radius:10px;background:var(--field) var(--arr) no-repeat right 11px center/15px 15px;box-shadow:inset 0 0 0 1px var(--bd);transition:box-shadow .2s var(--ez)}
+:root[data-theme=modern] .mpb:focus-visible{box-shadow:var(--ring)}
+:root[data-theme=modern] .mpb-n{font:500 14px/1.35 var(--sans)}
+:root[data-theme=modern] .mpb-s{margin-top:1px;font:400 12px/1.3 var(--mono)}
+:root[data-theme=modern] dialog.mp{max-width:540px;border-radius:18px}
+:root[data-theme=modern] .mp-top{padding:14px 16px 12px;border-bottom:1px solid var(--bd)}
+:root[data-theme=modern] .mp-pv{font:500 12.5px/1.4 var(--sans)}
+:root[data-theme=modern] #mp-rf{gap:6px;font:500 12.5px/1.4 var(--sans);text-decoration:none}
+:root[data-theme=modern] #mp-rf .pi{width:14px;height:14px}
+:root[data-theme=modern] .mp-q{margin:10px 0 0;padding:0 12px;border-radius:11px;background:var(--field);box-shadow:inset 0 0 0 1px var(--bd)}
+:root[data-theme=modern] .mp-q:focus-within{box-shadow:var(--ring)}
+:root[data-theme=modern] .mp-q>.pi{width:16px;height:16px}
+:root[data-theme=modern] .mp-q input{padding:11px 0;font:400 14px/1.3 var(--sans)}
+:root[data-theme=modern] #mp-qx{width:22px;height:22px;border-radius:50%;background:var(--s3);color:var(--mut)}
+:root[data-theme=modern] #mp-qx .pi{width:11px;height:11px}
+:root[data-theme=modern] .mp-fl{gap:8px;margin:12px 0 0}
+:root[data-theme=modern] .mp-f{gap:6px;padding:7px 12px;border-radius:999px;background:var(--s2);color:var(--fg);font:500 12.5px/1 var(--sans);box-shadow:none;transition:background-color .15s,color .15s}
+:root[data-theme=modern] .mp-f b{font-weight:500;color:var(--mut);opacity:1}
+:root[data-theme=modern] .mp-f[aria-pressed=true]{background:var(--acc);color:var(--onacc)}
+:root[data-theme=modern] .mp-f[aria-pressed=true] b{color:inherit;opacity:.6}
+:root[data-theme=modern] .mp-l{padding:4px 0 8px;background:var(--card)}
+:root[data-theme=modern] .mp-g{padding:12px 20px 6px;background:var(--card);border-bottom:0;color:var(--mut);font:600 11px/1.3 var(--sans);letter-spacing:.06em;text-transform:uppercase}
+:root[data-theme=modern] .mp-g b{font-weight:500;color:var(--mut);opacity:.8}
+:root[data-theme=modern] .mp-o{margin:1px 8px;padding:9px 12px;gap:3px 10px;border-bottom:0;border-radius:10px;scroll-margin-top:34px;transition:background-color .12s}
+:root[data-theme=modern] .mp-o.on{background:var(--s2)}
+:root[data-theme=modern] .mp-o.on::before{content:none}
+:root[data-theme=modern] .mp-o[aria-selected=true]{background:color-mix(in srgb,var(--hi) 9%,transparent)}
+:root[data-theme=modern] .mp-o[aria-selected=true].on{background:color-mix(in srgb,var(--hi) 15%,transparent)}
+:root[data-theme=modern] .mp-t{font:500 14px/1.35 var(--sans)}
+:root[data-theme=modern] .mp-t.id{font:400 13px/1.35 var(--mono)}
+:root[data-theme=modern] .mp-o[aria-selected=true] .mp-t{color:var(--fg)}
+:root[data-theme=modern] .mp-ck{height:14px;background:var(--hi)}
+:root[data-theme=modern] .mp-s{gap:5px 7px}
+:root[data-theme=modern] .mp-i{font:400 12px/1.4 var(--mono)}
+:root[data-theme=modern] .mp-b{padding:2px 7px;border-radius:999px;background:var(--s2);color:var(--mut);font:500 11px/1.5 var(--sans);box-shadow:none}
+:root[data-theme=modern] .mp-o.on .mp-b,:root[data-theme=modern] .mp-o[aria-selected=true] .mp-b{background:var(--card)}
+:root[data-theme=modern] .mp-b.free{color:var(--ok);box-shadow:none;background:color-mix(in srgb,var(--ok) 13%,transparent)}
+:root[data-theme=modern] .mp-b.rec{color:var(--hi);box-shadow:none;background:color-mix(in srgb,var(--hi) 13%,transparent)}
+:root[data-theme=modern] .mp-b.warn{color:var(--err);box-shadow:none;background:color-mix(in srgb,var(--err) 12%,transparent)}
+:root[data-theme=modern] .mp-c .mp-t{color:var(--mut)}:root[data-theme=modern] .mp-c.only .mp-t{color:var(--hi)}
+:root[data-theme=modern] .mp-l mark{padding:0 1px;border-radius:3px;background:color-mix(in srgb,var(--hi) 24%,transparent)}
+:root[data-theme=modern] .mp-e,:root[data-theme=modern] .mp-more{padding:28px 20px;font:400 13px/1.5 var(--sans)}
+:root[data-theme=modern] .mp-more{padding:10px 16px 6px;font-size:12px}
+:root[data-theme=modern] .mp-ft{padding:10px 18px calc(10px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--bd);font:400 12px/1.4 var(--sans)}
+:root[data-theme=modern] .mp[data-busy] #mp-rf .pi{animation-timing-function:linear}
+@media(hover:hover){:root[data-theme=modern] .mp-o:hover:not(.on){background:var(--s2)}:root[data-theme=modern] .mp-f:hover{background:var(--s3);color:var(--fg)}:root[data-theme=modern] .mp-f[aria-pressed=true]:hover{background:var(--acc);color:var(--onacc)}:root[data-theme=modern] .mpo:hover{background:var(--s2);color:var(--fg)}:root[data-theme=modern] .mpb:hover{box-shadow:inset 0 0 0 1px var(--bd2)}}
 
 /* ---------- иконки (линейные) для современной темы — подменяют пиксельные --j-*, --i-*, --fi-* ---------- */

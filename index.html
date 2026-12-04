@@ -37,7 +37,7 @@ body{background:var(--bg) conic-gradient(var(--line) 25%,transparent 0 50%,var(-
 body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:99;background:repeating-linear-gradient(transparent 0 3px,rgba(74,47,90,.05) 3px 4px)}
 button,input,textarea,select{font:inherit;color:inherit}
 button{background:none;border:0;cursor:pointer}
-.px,.ic,.go,.m.u,.m.a,.m.e,.fc,.chip,.keys button,.bar textarea,.bar input,.f input,.f textarea,.f select,#ml,.row .p,.fc .fb button,.empty{box-shadow:0 -4px 0 0 var(--ink),0 4px 0 0 var(--ink),-4px 0 0 0 var(--ink),4px 0 0 0 var(--ink)}
+.px,.ic,.go,.m.u,.m.a,.m.e,.fc,.chip,.keys button,.bar textarea,.bar input,.f input,.f textarea,.f select,.row .p,.fc .fb button,.empty{box-shadow:0 -4px 0 0 var(--ink),0 4px 0 0 var(--ink),-4px 0 0 0 var(--ink),4px 0 0 0 var(--ink)}
 button:active{transform:translateY(4px)}
 .ic{margin:4px;padding:8px;background:var(--bg);color:var(--ink);font:8px/1 var(--pf)}
 
@@ -86,8 +86,6 @@ summary{list-style:none;cursor:pointer;display:flex;justify-content:space-betwee
 summary::-webkit-details-marker{display:none}summary::after{content:"+"}details[open] summary::after{content:"-"}
 .lnk{display:block;margin-top:22px;padding:4px 0;color:var(--err);font:8px var(--pf)}
 .row{margin-top:24px}.row .p{width:calc(100% - 8px);margin:0 4px;padding:14px;background:var(--acc);color:var(--onacc);font:10px var(--pf)}
-#ml{overscroll-behavior:contain;touch-action:pan-y;max-height:190px;overflow-y:auto;background:var(--bg);margin:10px 4px 0;font-size:19px}
-#ml div{padding:9px 12px;cursor:pointer}#ml div:active{background:var(--line)}
 #mh{display:block;margin-top:6px;font-size:16px;color:var(--mut)}#mh:empty{display:none}
 :focus-visible{outline:4px dashed var(--acc);outline-offset:4px}
 #chips{display:flex;gap:14px;flex-wrap:wrap;padding:12px 16px 0;background:var(--card)}#chips[hidden]{display:none}
@@ -113,7 +111,7 @@ summary::-webkit-details-marker{display:none}summary::after{content:"+"}details[
 @media(prefers-color-scheme:dark){:root[data-theme=boy]{--ink:#d6ebff;--bg:#0f1c33;--card:#182a4a;--acc:#3fa0ff;--onacc:#06142b;--mut:#7da2cc;--line:#14264a;--tbg:#050d1c;--fg:#d6ebff}}
 body{font-family:var(--pf);font-size:11px;line-height:1.5}
 .m{font-size:11px;line-height:1.85}#st{font-size:8px}
-.m.e,.empty p,.chip,.sw small,#ml,.uf,.fc small,#mh{font-size:9px;line-height:1.7}
+.m.e,.empty p,.chip,.sw small,.uf,.fc small,#mh{font-size:9px;line-height:1.7}
 .bar textarea,.bar input,.f input,.f textarea,.f select{font:11px/1.5 var(--pf)}
 .m code{font-size:20px}.m pre{font-size:20px}
 .cb{margin:10px 0;border:2px solid var(--ink)}.cb pre{margin:0;border:0}
@@ -740,8 +738,6 @@ dialog .fx{gap:10px}
 dialog .eye{width:38px;height:38px;margin:0 2px 0 0;box-shadow:var(--sh2),var(--bev2);transition:background-color .2s,color .2s}
 dialog .eye .pi{width:20px;height:20px;--ico:var(--j-eye)}
 dialog .eye[aria-pressed=true]{box-shadow:var(--sh2),var(--bevA2)}
-dialog #ml{margin:8px 2px 0;background:var(--card);box-shadow:var(--sh2),5px 5px 0 0 var(--dsh);animation:inF .25s var(--ez)}
-#ml div{transition:background-color .15s,color .15s}#ml div:hover{background:var(--bg);color:var(--acc)}
 #mh,#sh{margin:10px 2px 0}
 
 /* переключатели: бегунок с отскоком, галочка во включённом */
@@ -1828,7 +1824,7 @@ const tick=setInterval(paint,100);paint();
     <label class="f" id="f-base" hidden>Адрес API<input id="c-base" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="https://…/v1"></label>
     <span id="f-key-home" hidden></span><label class="f" id="f-key">API ключ<span class="fx"><input id="c-key" type="password" autocomplete="off" spellcheck="false"><button type="button" class="eye" id="c-eye" aria-label="Показать ключ" aria-pressed="false"><i class="pi"></i></button></span></label>
     <button class="lnk" id="c-forget" type="button" hidden>Забыть этого провайдера</button>
-    <label class="f" id="f-model">Модель<input id="c-model" autocapitalize="off" autocomplete="off" spellcheck="false"></label><div id="ml" hidden></div><small id="mh"></small>
+    <label class="f" id="f-model">Модель<span class="fx"><input id="c-model" autocapitalize="off" autocomplete="off" spellcheck="false"><button type="button" class="mpo" id="c-mpick" aria-haspopup="dialog" title="Выбрать модель из списка"><i class="pi"></i><span>Список</span></button></span></label><small id="mh"></small>
     </div>
     <div class="grp" data-i="abil"><h3 class="gh">Возможности</h3>
     <label class="sw" id="f-think" data-help="think" hidden><span>Размышление<small>Думает перед ответом: умнее, но медленнее</small></span><button class="qm" type="button" data-help="think" aria-label="Подробнее">?</button><input type="checkbox" role="switch" id="c-think"></label>
@@ -4616,18 +4612,13 @@ function tstat(){const el=$('#tstat');if(!el)return;el.innerHTML='<span>серв
 /* ---------- Модели провайдера ---------- */
 let mdl=[],mt=0,md_t;
 const mi=()=>$('#c-model');
-function showModels(){const q=mi().value.trim().toLowerCase(),box=$('#ml');
-  const l=mdl.filter(x=>x.toLowerCase().includes(q)).slice(0,60);box.innerHTML='';
-  for(const x of l){const d=document.createElement('div');d.textContent=(window.mdlLabel&&mdlLabel(x))||x;d.onclick=()=>{mi().value=x;box.hidden=true;mi().dispatchEvent(new Event('change'))};box.append(d)}
-  box.hidden=!l.length}
+/* выбор из списка — окно (client.js, «Окно выбора модели»): поле остаётся обычным, имя можно вписать и руками */
 /* OpenRouter: ключ без купленных кредитов (is_free_tier) пускает только к моделям «…:free», остальные отвечают 402 */
 const isFree=x=>/:free$/i.test(x);
 const pickModel=l=>l.find(x=>/gemma|deepseek|qwen|llama|gpt-oss/i.test(x))||l[0];
 const freeNote=k=>'Ключ бесплатный: доступны только модели «:free»'+(k.limit?' (до '+k.limit+' запросов в день)':'');
 /* список моделей запрашивает сервер — ключ хранится там; функцию ставит client.js */
 let loadModels=()=>{};
-mi().oninput=mi().onfocus=showModels;
-$('#dlg').addEventListener('pointerdown',e=>{if(!e.target.closest('#ml,#c-model'))$('#ml').hidden=true});
 /* проверяем заново, как только ключ или адрес вставили/дописали — не дожидаясь ухода фокуса с поля */
 ['#c-base','#c-key'].forEach(q=>$(q).oninput=$(q).onchange=()=>{if(q==='#c-base')keyHint();clearTimeout(md_t);md_t=setTimeout(loadModels,500)});
 const keyStr=s=>s.replace(/\\x([0-9a-f]{2})/gi,(m,h)=>String.fromCharCode(parseInt(h,16))).replace(/\\t/g,'\t');
