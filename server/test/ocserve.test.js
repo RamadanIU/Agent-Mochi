@@ -14,6 +14,9 @@ before(async () => {
     if (q.headers.authorization !== 'Basic ' + Buffer.from('opencode:pw').toString('base64')) return (s.writeHead(401), s.end('{}'));
     got.push({ p, j, h: q.headers });
     if (p === '/api/info') { s.writeHead(200, { 'content-type': 'application/json' }); return s.end(JSON.stringify({ version: '2.4.5' })); }
+    if (p === '/api/model') { s.writeHead(200, { 'content-type': 'application/json' }); return s.end(JSON.stringify({ data: [
+      { id: 'deepseek-v4.1-flash-free', modelID: 'deepseek-v4.1-flash-free', providerID: 'opencode', variants: [{ id: 'low' }, { id: 'high' }, { id: 'max' }] },
+      { id: 'big-pickle', modelID: 'big-pickle', providerID: 'opencode', variants: [] }] })); }
     if (p === '/api/session' && q.method === 'POST') {
       if (!j.location?.directory) { s.writeHead(400, { 'content-type': 'application/json' }); return s.end(JSON.stringify({ message: 'Location not found: ' })); }
       s.writeHead(200, { 'content-type': 'application/json' }); return s.end(JSON.stringify({ data: { id: 'ses_test123' } }));
@@ -37,7 +40,7 @@ before(async () => {
 });
 after(() => srv?.close());
 
-test('serve-бэкенд: задача уходит с полным именем модели, стрим собирается по своей сессии', async () => {
+test('serve-бэкенд: модель задаётся при создании сессии, стрим собирается по своей сессии', async () => {
   process.env.PERSONALCOMPUTER_OC_SERVE = url;
   const had = process.env.PERSONALCOMPUTER_OC_SERVE_PASSWORD;
   process.env.PERSONALCOMPUTER_OC_SERVE_PASSWORD = had || 'pw';
@@ -49,10 +52,28 @@ test('serve-бэкенд: задача уходит с полным именем
     assert.equal(r.text, 'привет', 'чужие сессии в поток не попали');
     assert.deepEqual(chunks, ['при', 'вет'], 'текст приходил кусками');
     const p = got.find(x => x.p === '/api/session/ses_test123/prompt');
-    assert.equal(p.j.model, 'opencode/big-pickle', 'модель — с провайдером, как ждёт serve');
+    assert.equal(p.j.model, undefined, 'в prompt модели нет: serve её там молча отбрасывает');
     assert.equal(p.j.text, 'три цвета');
+    assert.deepEqual(got.find(x => x.p === '/api/session').j.model, { id: 'big-pickle', providerID: 'opencode' }, 'модель — в сессии, с провайдером');
     assert.ok(got.find(x => x.p === '/api/session').j.location.directory, 'рабочая папка передаётся');
   } finally { process.env.PERSONALCOMPUTER_OC_SERVE_PASSWORD = had || ''; }
+});
+
+test('serve-бэкенд: без размышления — самый лёгкий уровень модели, с ним — ближайший к выбранному', async () => {
+  const had = process.env.PERSONALCOMPUTER_OC_SERVE_PASSWORD;
+  process.env.PERSONALCOMPUTER_OC_SERVE = url; process.env.PERSONALCOMPUTER_OC_SERVE_PASSWORD = had || 'pw';
+  try {
+    got.length = 0;
+    await S.run({ model: 'opencode/deepseek-v4.1-flash-free', text: 'x', dir: '/tmp', think: false });
+    assert.deepEqual(got.find(x => x.p === '/api/session').j.model, { id: 'deepseek-v4.1-flash-free', providerID: 'opencode', variant: 'low' });
+    got.length = 0;
+    await S.run({ model: 'deepseek-v4.1-flash-free', text: 'x', dir: '/tmp', think: true, effort: 'xhigh' });
+    assert.equal(got.find(x => x.p === '/api/session').j.model.variant, 'max', 'xhigh нет — ближайший сверху');
+  } finally { process.env.PERSONALCOMPUTER_OC_SERVE_PASSWORD = had || ''; }
+  assert.equal(S.pickVariant([], false, ''), '');
+  assert.equal(S.pickVariant(['none', 'high'], false, ''), 'none');
+  assert.equal(S.pickVariant(['max'], false, ''), '', 'единственный уровень max не понизить — не шлём');
+  assert.deepEqual(S.modelRef('go/glm-5.3'), { id: 'glm-5.3', providerID: 'opencode-go' });
 });
 
 test('serve-бэкенд: без пароля режим выключен — провайдер идёт обычным путём', () => {

@@ -1083,7 +1083,7 @@ export class Chat extends EventEmitter {
          Переключателя нет: настроен адрес и пароль — режим работает. */
       if (OCS.isServe()) {
         this.partial = '';
-        const r = await OCS.run({ model: S.model, text: this.taskText(), dir: userDir(this.u), signal: sig,
+        const r = await OCS.run({ model: S.model, text: this.taskText(), dir: userDir(this.u), think: !!S.think, effort: S.effort, signal: sig,
           onText: d => { this.partial += d; this.emit('delta', d, this.cid); } });
         return { text: r.text, calls: [], used: r.usage?.tokens ? (+r.usage.tokens.input || 0) + (+r.usage.tokens.output || 0) : 0 };
       }
