@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# OpenCode serve для Personal Computer: служба рядом с провайдером OpenCode.
+# Ставит официальный бинарник (если нет), systemd-юнит, записывает адрес и пароль в /etc/personalcomputer/personalcomputer.env.
+# Запуск: sudo server/bin/personalcomputer-ocserve install | status | password | restart | remove
+set -euo pipefail
+
+ENVF=/etc/personalcomputer/personalcomputer.env
+SVC=/etc/systemd/system/personalcomputer-ocserve.service
+PORT=${PERSONALCOMPUTER_OC_SERVE_PORT:-4901}
+USER_=personalcomputer-agent
+APP=opencode
+HOME_DIR=/var/lib/personalcomputer/oc-serve
+BIN=$HOME_DIR/bin/opencode
+
+say() { printf '  %s\n' "$*"; }
+die() { printf '  ✗ %s\n' "$*" >&2; exit 1; }
+
+need_root() { [ "$(id -u)" = 0 ] || die "нужен root: sudo $0 $*"; }
+
+install_bin() {
+  if [ -x "$BIN" ]; then say "бинарник уже есть: $BIN"; return; fi
+  say "скачиваю официальный OpenCode (это ~270 МБ, подожди)…"
+  mkdir -p "$HOME_DIR/bin"
+  # официальный установщик кладёт бинарник в ~/.opencode/bin под текущим HOME
+  HOME="$HOME_DIR" XDG_CONFIG_HOME="$HOME_DIR/.config" bash -s -- --no-modify-path < <(curl -fsSL https://opencode.ai/v2/install) >/tmp/ocserve-install.log 2>&1 \
+    || { tail -20 /tmp/ocserve-install.log; die "установка OpenCode не удалась (см. /tmp/ocserve-install.log)"; }
+  [ -x "$HOME_DIR/.opencode/bin/opencode" ] || die "установщик не положил $HOME_DIR/.opencode/bin/opencode"
+  mv "$HOME_DIR/.opencode/bin/opencode" "$BIN"
+  chmod 755 "$BIN"; chown -R "$USER_:personalcomputer" "$HOME_DIR"
+  say "поставлен: $("$BIN" --version)"
+}
+
+write_env() {
+  local pw="$1"
+  touch "$ENVF"
+  # заменяем строки нашего блока, не трогая остальные настройки
+  sed -i '/^# --- OpenCode serve (C) ---$/,/^PERSONALCOMPUTER_OC_SERVE_PASSWORD=/d' "$ENVF" || true
+  {
+    echo "# --- OpenCode serve (C) ---"
+    echo "PERSONALCOMPUTER_OC_SERVE=http://127.0.0.1:$PORT"
+    echo "PERSONALCOMPUTER_OC_SERVE_PASSWORD=$pw"
+  } >> "$ENVF"
+  chmod 640 "$ENVF"; chown root:personalcomputer "$ENVF" 2>/dev/null || true
+}
+
+do_install() {
+  need_root install
+  install_bin
+  local pw; pw=$(grep -oP '(?<=^PERSONALCOMPUTER_OC_SERVE_PASSWORD=).*' "$ENVF" 2>/dev/null | head -1)
+  [ -n "$pw" ] || pw=$(head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '\n')
+  write_env "$pw"
+  cat > "$SVC" <<EOF
+[Unit]
+Description=OpenCode serve — настоящий клиент OpenCode для Personal Computer (провайдер OpenCode, уровень C)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=$USER_
+Group=personalcomputer
+Environment=HOME=$HOME_DIR
+Environment=OPENCODE_SERVER_PASSWORD=$pw
+WorkingDirectory=$HOME_DIR
+ExecStart=$BIN serve --hostname 127.0.0.1 --port $PORT
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=$HOME_DIR
+StandardOutput=append:/var/lib/personalcomputer/oc-serve/serve.log
+StandardError=append:/var/lib/personalcomputer/oc-serve/serve.log
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  systemctl daemon-reload
+  systemctl enable --now personalcomputer-ocserve.service >/dev/null 2>&1 || systemctl restart personalcomputer-ocserve.service
+  sleep 3
+  if curl -fsS --max-time 5 -u "opencode:$pw" "http://127.0.0.1:$PORT/api/info" >/dev/null; then
+    say "служба поднята: http://127.0.0.1:$PORT ✓"
+  else
+    say "служба запущена, но ещё не отвечает — проверь: journalctl -u personalcomputer-ocserve -n 30"
+  fi
+  say "адрес и пароль записаны в $ENVF — перезапусти Personal Computer: sudo personalcomputer restart"
+}
+
+case "${1:-install}" in
+  install) do_install ;;
+  status)
+    systemctl is-active personalcomputer-ocserve.service 2>/dev/null || true
+    grep -E '^PERSONALCOMPUTER_OC_SERVE' "$ENVF" 2>/dev/null | sed 's/PASSWORD=.*/PASSWORD=***/' || true ;;
+  password) grep -oP '(?<=^PERSONALCOMPUTER_OC_SERVE_PASSWORD=).*' "$ENVF" ;;
+  restart) need_root restart; systemctl restart personalcomputer-ocserve.service && say "перезапущено" ;;
+  logs) journalctl -u personalcomputer-ocserve -n 50 --no-pager ;;
+  remove)
+    need_root remove
+    systemctl disable --now personalcomputer-ocserve.service 2>/dev/null || true
+    rm -f "$SVC"; systemctl daemon-reload
+    sed -i '/^# --- OpenCode serve (C) ---$/,/^PERSONALCOMPUTER_OC_SERVE_PASSWORD=/d' "$ENVF" || true
+    say "служба и настройки убраны (бинарник и данные остались в $HOME_DIR)" ;;
+  *) die "неизвестная команда: $1 (install | status | password | restart | logs | remove)" ;;
+esac

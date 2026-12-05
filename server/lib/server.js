@@ -22,6 +22,7 @@ import * as KR from './kiro.js';
 import * as AG from './antigravity.js';
 import * as ZC from './zcode.js';
 import * as OC from './opencode.js';
+import * as OCS from './ocserve.js';
 import * as DSA from './dsapi.js';
 import * as NV from './nvidia.js';
 import * as DC from './webcheck.js';
@@ -214,6 +215,7 @@ const pubSettings = c => {
     krLogin: krAuth ? { how: krAuth.how || '', email: krAuth.email || '' } : null,
     agLogin: agAuth ? { how: agAuth.how || '', email: agAuth.email || '' } : null,
     ocLogin: ocAuth ? { how: ocAuth.how || '', email: ocAuth.email || '', org: ocAuth.orgName || '' } : null,
+    ocServe: OCS.isServe() ? { on: true, alive: null } : null,
     zcLogin: zcAuth ? { how: zcAuth.how || '', email: zcAuth.email || '', site: zcAuth.site || '' } : null,
     provs: Object.entries(provsOf(S)).map(([base, p]) => ({ base, model: p.model || '', hasKey: !!p.key })) };
 };

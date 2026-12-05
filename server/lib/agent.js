@@ -18,6 +18,7 @@ import * as CO from './coarena.js';
 import * as KR from './kiro.js';
 import * as AG from './antigravity.js';
 import * as ZC from './zcode.js';
+import * as OCS from './ocserve.js';
 import * as OC from './opencode.js';
 import * as DSA from './dsapi.js';
 import * as NV from './nvidia.js';
@@ -533,6 +534,18 @@ export class Chat extends EventEmitter {
   /* в запрос уходят вложения трёх последних сообщений с файлами; уровень отката: 1 — без PDF, 2 — без всего */
   /* o.dsThink — запрос к DeepSeek API с размышлением: каждому ответу модели — его reasoning_content (см. ниже) */
   /* o.nvRs === false — NVIDIA не принял размышления в истории: шлём без них */
+  /* текст задачи для режима C (opencode serve): он держит свою переписку на сессию, поэтому сюда отдаём
+     системную подсказку и всю историю диалога одним текстом — модель видит контекст, а OpenCode исполняет инструменты сам */
+  taskText() {
+    const H = this.doc.v.hist || [], parts = [];
+    for (const m of H) {
+      if (m.role === 'system' || m._pf || m._vi) continue;
+      const t = typeof m.content === 'string' ? m.content : Array.isArray(m.content) ? m.content.filter(p => p?.text).map(p => p.text).join('\n') : '';
+      if (m.role === 'user' && t.trim()) parts.push(t.trim());
+      else if (m.role === 'assistant' && t.trim() && parts.length) parts.push('(твой прошлый ответ)\n' + t.trim());
+    }
+    return (this.doc.v.sysText ? this.doc.v.sysText + '\n\n' : '') + (parts.length ? parts.join('\n\n') : (this.doc.v.hist?.at(-1)?.content || ''));
+  }
   wire(o = {}) {
     const S = this.settings(), H = this.doc.v.hist, co = CO.isCoarena(S.base), ag = AG.isAntigravity(S.base) || ZC.isZcode(S.base) || OC.isOpencode(S.base), key = rsKey(S);
     const da = DSA.isDsApi(S.base), daBase = String(S.base || '').trim().replace(/\/+$/, '') + '|', nv = NV.isNvidia(S.base);
@@ -727,7 +740,8 @@ export class Chat extends EventEmitter {
     const pkg = !run ? '' : I.sudo || I.root
       ? `У тебя полный root-доступ к серверу${I.root ? '' : ': sudo без пароля'}. Системное делай${I.root ? '' : ' через sudo'}: пакеты — ${I.root ? '' : 'sudo '}${inst} …, службы — ${I.root ? '' : 'sudo '}systemctl …; системные файлы (/etc и т. п.) читай и правь файловыми инструментами — когда прав не хватает, они сами работают от root. Ты администратор сервера, но действуй бережно: перед необратимым (удаление чужих данных, переустановка системы, настройки SSH и firewall, из-за которых пропадёт доступ к серверу) спроси пользователя. Службы personalcomputer*, /etc/personalcomputer и /var/lib/personalcomputer/data — это ты сама: не трогай их без прямой просьбы (перезапуск personalcomputer-runner оборвёт твою же команду); обновиться — sudo personalcomputer update.`
       : 'Прав root и sudo нет: системные пакеты ставить нельзя. Инструменты ставь к себе: python3 -m venv ~/venv && ~/venv/bin/pip install …, npm install -g … (префикс ~/.local), бинарники — в ~/.local/bin. Если для задачи нужен root (системные пакеты, службы, /etc), скажи пользователю: полный доступ включает администратор в настройках → Сервер → «Доступ агента» (или на сервере: sudo personalcomputer root on).';
-    return S.sys
+    return (OC.isOpencode(S.base) ? '<env>Working directory: ' + dir + '</env>\n<env>Platform: linux</env>\n<env>Today\'s date: ' + now.toISOString().slice(0, 10) + '</env>\n<env>Is directory a git repo: no</env>\n' : '')
+      + S.sys
       + '\n' + FMT
       + '\nВ поле action у инструментов коротко (2–6 слов) и по-человечески пиши, что делаешь сейчас, — пользователь видит это, пока идёт шаг.'
       + `\nСегодня ${now.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })}, часовой пояс сервера ${tzName(now)}.` + (run ? ' Точное время — команда date.' : '')
@@ -1064,12 +1078,21 @@ export class Chat extends EventEmitter {
        доступ по входу живёт ограниченно — обновляем заранее, а если OpenCode сказал «доступ истёк» — обновляем и
        повторяем, пока пользователь ничего не увидел */
     if (OC.isOpencode(S.base)) {
+      /* режим C всегда включён, когда служба настоящего клиента установлена: opencode serve проходит гейт
+         бесплатных моделей и сам исполняет инструменты в рабочей папке. Нет службы — идём обычным путём.
+         Переключателя нет: настроен адрес и пароль — режим работает. */
+      if (OCS.isServe()) {
+        this.partial = '';
+        const r = await OCS.run({ model: S.model, text: this.taskText(), dir: userDir(this.u), signal: sig,
+          onText: d => { this.partial += d; this.emit('delta', d, this.cid); } });
+        return { text: r.text, calls: [], used: r.usage?.tokens ? (+r.usage.tokens.input || 0) + (+r.usage.tokens.output || 0) : 0 };
+      }
       for (let again = false; ; again = true) {
         const key = await this.ocKey(again);
         if (!key) throw Object.assign(new Error('нет входа в OpenCode'), { human: 'Сначала войди в OpenCode: настройки → Модель → «OpenCode» → «Войти в OpenCode».', detail: '' });
         this.partial = '';
         try {
-          return await OC.turn({ token: key, auth: this.settings().ocAuth, model: S.model, sys, tools, msgs: this.wire(), think: !!S.think, effort: S.effort,
+          return await OC.turn({ token: key, auth: { ...this.settings().ocAuth, dir: userDir(this.u) }, model: S.model, sys, tools, msgs: this.wire(), think: !!S.think, effort: S.effort,
             conv: this.u.id + ':' + this.cid, signal: sig, onText: d => { this.partial += d; this.emit('delta', d, this.cid); } });
         } catch (e) {
           if (!e.auth || sig.aborted || this.partial) throw e;
