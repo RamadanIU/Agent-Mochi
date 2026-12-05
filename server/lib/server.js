@@ -22,6 +22,7 @@ import * as KR from './kiro.js';
 import * as AG from './antigravity.js';
 import * as ZC from './zcode.js';
 import * as OC from './opencode.js';
+import * as OCS from './ocserve.js';
 import * as DSA from './dsapi.js';
 import * as NV from './nvidia.js';
 import * as DC from './webcheck.js';
@@ -214,6 +215,7 @@ const pubSettings = c => {
     krLogin: krAuth ? { how: krAuth.how || '', email: krAuth.email || '' } : null,
     agLogin: agAuth ? { how: agAuth.how || '', email: agAuth.email || '' } : null,
     ocLogin: ocAuth ? { how: ocAuth.how || '', email: ocAuth.email || '', org: ocAuth.orgName || '' } : null,
+    ocServe: OCS.isServe() ? { on: s.ocServe !== false, alive: null } : null,
     zcLogin: zcAuth ? { how: zcAuth.how || '', email: zcAuth.email || '', site: zcAuth.site || '' } : null,
     provs: Object.entries(provsOf(S)).map(([base, p]) => ({ base, model: p.model || '', hasKey: !!p.key })) };
 };
@@ -254,6 +256,8 @@ function putSettings(c, b) {
   if (b.vis !== undefined) { s.vis = !!b.vis; c.noVis = 0; }
   if (b.stepLimit !== undefined) s.stepLimit = !!b.stepLimit;
   if (b.think !== undefined) s.think = !!b.think;
+  /* режим C: задачи провайдера OpenCode идут через настоящий клиент (opencode serve) — он проходит гейт бесплатных моделей */
+  if (b.ocServe !== undefined) s.ocServe = !!b.ocServe;
   /* уровень размышления (Coarena): '' — как решит модель */
   if (b.effort !== undefined) { const e = String(b.effort || ''); if (e && !CO.EFFORTS.includes(e) && !KR.EFFORTS.includes(e) && !AG.EFFORTS.includes(e) && !OC.EFFORTS.includes(e) && !DSA.EFFORTS.includes(e) && !NV.EFFORTS.includes(e)) throw new HttpErr(400, 'Неизвестный уровень размышления'); s.effort = e; }
   if (steps !== undefined) s.maxSteps = steps;

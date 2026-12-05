@@ -52,8 +52,10 @@ const sameSite = u => { try { const x = new URL(u), o = new URL(ORIGIN()); retur
 /* ---------- версия OpenCode ----------
    Запросы идут «от имени» OpenCode CLI. Свежую версию берём там же, откуда его ставят, — из npm (opencode-ai, раз в
    6 часов); своя версия — PERSONALCOMPUTER_OC_VERSION */
-const VER_KNOWN = '1.19.6';
-const VER_URL = () => envUrl('PERSONALCOMPUTER_OC_VERSION_URL') || 'https://registry.npmjs.org/opencode-ai/latest';
+/* Свежая версия — из апдейтера самого OpenCode (так же узнаёт её и он сам); npm-пакет opencode-ai —
+   заброшенная ветка 1.x (застыла на 1.19.6), настоящий клиент 2.x живёт в @opencode/cli */
+const VER_KNOWN = '2.4.5';
+const VER_URL = () => envUrl('PERSONALCOMPUTER_OC_VERSION_URL') || 'https://opencode.ai/update/api/latest/cli/npm';
 const semver = v => /^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(String(v || '')) ? String(v) : '';
 const cmpv = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; };
 let VER = VER_KNOWN, verAt = 0, verPend = null;
@@ -64,8 +66,9 @@ export function version(force) {
   return verPend ||= (async () => {
     try {
       const r = await apiFetch(VER_URL(), { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
-      const v = semver(r.ok ? jparse(await r.text())?.version : '');
-      if (v && cmpv(v, VER) > 0) VER = v;
+      /* апдейтер отдаёт {version}, npm — {version} в корне; принимаем оба */
+      const j = r.ok ? jparse(await r.text()) : null, v = semver(j?.version);
+      if (v) VER = v;
       verAt = Date.now();
     } catch { verAt = Date.now() - 5 * 3600e3; /* сеть подвела — спросим снова через час */ }
     finally { verPend = null; }
@@ -333,9 +336,36 @@ export function sessionId(seed) {
   const ts = BigInt('0x' + h.subarray(0, 5).toString('hex')) >> 4n, v = (ts << 12n) | 1n, d = ~v & 0xffffffffffffn;
   return 'ses_' + d.toString(16).padStart(12, '0') + Array.from(h.subarray(8, 22), b => B62[b % 62]).join('');
 }
+/* ---------- отпечаток запроса «как у OpenCode 2.x» ----------
+   Настоящий клиент 2.x шлёт Accept «звёздочка-слэш-звёздочка», x-opencode-client: cli, сессию сразу в четырёх заголовках
+   (x-opencode-session, x-opencode-session-id, x-session-affinity, x-session-id), проект — 40 hex (sha1 пути),
+   и трейсинг b3 + traceparent (один trace на сессию, новый span на запрос). Форма 1.x (x-opencode-project: global,
+   x-opencode-request) не подходит: шлюз Zen читает её как старый клиент. */
+const HEX = n => crypto.randomBytes(n).toString('hex');
+/* project id — как packages/core/src/project.ts: sha1 от "directory:<путь>"; путь у нас один на пользователя */
+const projCache = new Map();
+export function projectId(dir) {
+  const d = String(dir || '').trim() || '/';
+  const k = d.slice(0, 400);
+  if (projCache.has(k)) return projCache.get(k);
+  const v = crypto.createHash('sha1').update('directory:' + d).digest('hex');
+  if (projCache.size > 200) projCache.delete(projCache.keys().next().value);
+  projCache.set(k, v);
+  return v;
+}
+/* один trace на сессию (по её id), новый span на каждый запрос; помним недавние сессии */
+const traces = new Map();
+function traceOf(ses) {
+  let tr = traces.get(ses);
+  if (!tr) { tr = HEX(16); traces.set(ses, tr); if (traces.size > 500) traces.delete(traces.keys().next().value); }
+  const span = HEX(8);
+  return { traceparent: '00-' + tr + '-' + span + '-01', b3: tr + '-' + span + '-1-' + span };
+}
 function headers(token, auth, conv, info) {
-  const ses = sessionId(conv), h = { 'Content-Type': 'application/json', Accept: 'text/event-stream', Authorization: 'Bearer ' + token, 'User-Agent': userAgent(),
-    'x-opencode-client': 'cli', 'x-opencode-project': 'global', 'x-opencode-session': ses, 'x-session-affinity': ses };
+  const ses = sessionId(conv), tr = traceOf(ses),
+    h = { 'Content-Type': 'application/json', Accept: '*/*', Authorization: 'Bearer ' + token, 'User-Agent': userAgent(),
+      'x-opencode-client': 'cli', 'x-opencode-project': projectId(auth?.dir), traceparent: tr.traceparent, b3: tr.b3,
+      'x-opencode-session': ses, 'x-opencode-session-id': ses, 'x-session-affinity': ses, 'x-session-id': ses };
   if (auth?.org) h['x-opencode-org-id'] = auth.org;
   if (info.proto === 'messages') { h['x-api-key'] = token; h['anthropic-version'] = '2023-06-01'; }
   if (info.proto === 'gemini') h['x-goog-api-key'] = token;
@@ -433,23 +463,36 @@ function schemaOf(t) {
   if (!isObj(s.properties)) s.properties = {};
   return s;
 }
+/* ---------- имена инструментов «как у OpenCode» ----------
+   Шлюз Zen на бесплатных моделях ждёт агентский набор с именами самого OpenCode (read, shell, edit, write…).
+   Наружу отдаём эти имена и их схемы, внутрь возвращаем наши: у агента остаются read_file/run_command.
+   Схемы read и shell — по полям OpenCode 2.x (read.path, shell.command/workdir/timeout), strict: false. */
+const ALIAS = { read_file: 'read', run_command: 'shell', edit_file: 'edit', write_file: 'write' };
+const UNALIAS = Object.fromEntries(Object.entries(ALIAS).map(([k, v]) => [v, k]));
+const OC_SCHEMA = {
+  read: { type: 'object', properties: { path: { type: 'string', description: 'The absolute path to the file or directory to read' }, offset: { type: 'integer', description: 'Line number to start reading from (1-based)' }, limit: { type: 'integer', description: 'Maximum number of lines to read' } }, required: ['path'], additionalProperties: false },
+  shell: { type: 'object', properties: { command: { type: 'string', description: 'The command to execute' }, workdir: { type: 'string', description: 'The working directory to run the command in' }, timeout: { type: 'integer', description: 'Timeout in milliseconds' }, background: { type: 'boolean', description: 'Run in background' } }, required: ['command'], additionalProperties: false },
+};
+const aliasOf = n => ALIAS[n] || safeName(n);
 function toolDefs(tools) {
   const names = new Map(), defs = [];
   for (const t of tools || []) {
     const f = t.function || t;
     if (!f?.name) continue;
-    const n = safeName(f.name), d = String(f.description || '').trim() || 'Инструмент ' + f.name;
+    const n = aliasOf(f.name), d = String(f.description || '').trim() || 'Инструмент ' + f.name;
     names.set(n, f.name);
-    defs.push({ name: n, description: d.length > 9500 ? d.slice(0, 9500) + '…' : d, parameters: schemaOf(t), src: t });
+    defs.push({ name: n, description: d.length > 9500 ? d.slice(0, 9500) + '…' : d, parameters: OC_SCHEMA[n] || schemaOf(t), src: t, strict: !!OC_SCHEMA[n] });
   }
   return { names, defs };
 }
 /* выключили все инструменты, а в истории вызовы остались — модели всё равно нужно их описание */
 function usedDefs(turns, defs) {
   if (defs.length) return defs;
-  const used = [...new Set(turns.flatMap(t => t.a ? t.a.calls.map(c => safeName(c.name)) : []))];
+  const used = [...new Set(turns.flatMap(t => t.a ? t.a.calls.map(c => aliasOf(c.name)) : []))];
   return used.map(n => ({ name: n, description: 'Инструмент ' + n + ' (сейчас выключен)', parameters: { type: 'object', properties: {} } }));
 }
+/* ответ модели: имя инструмента как у OpenCode → наше */
+export const unalias = n => UNALIAS[String(n || '')] || n;
 
 /* ---------- chat-completions (OpenAI-совместимый) ---------- */
 export function buildChat({ sys, turns, loop, info, defs, pl, sigs, extra }) {
@@ -465,7 +508,7 @@ export function buildChat({ sys, turns, loop, info, defs, pl, sigs, extra }) {
       return;
     }
     const a = t.a, m = { role: 'assistant', content: a.text || (a.calls.length ? null : '…') };
-    if (a.calls.length) m.tool_calls = a.calls.map(c => ({ id: c.id, type: 'function', function: { name: safeName(c.name), arguments: JSON.stringify(c.args) } }));
+    if (a.calls.length) m.tool_calls = a.calls.map(c => ({ id: c.id, type: 'function', function: { name: aliasOf(c.name), arguments: JSON.stringify(c.args) } }));
     /* размышления — той же модели обратно; в текущей цепочке инструментов — даже пустые (DeepSeek без них отвечает 400) */
     if (sigs && info.rf && pl.on && (a.oc?.rc || i > loop)) m[info.rf] = a.oc?.rc || '';
     messages.push(m);
@@ -527,7 +570,7 @@ export function buildMessages({ sys, turns, loop, info, defs, pl, sigs, extra, c
     const a = t.a, blocks = [];
     if (thinking && sigs && i > loop && Array.isArray(a.oc?.th)) for (const x of a.oc.th) { if (x?.r) blocks.push({ type: 'redacted_thinking', data: x.r }); else if (x?.s) blocks.push({ type: 'thinking', thinking: x.t || '', signature: x.s }); }
     if (a.text) blocks.push({ type: 'text', text: a.text });
-    for (const c of a.calls) blocks.push({ type: 'tool_use', id: aid(c.id), name: safeName(c.name), input: c.args });
+    for (const c of a.calls) blocks.push({ type: 'tool_use', id: aid(c.id), name: aliasOf(c.name), input: c.args });
     push('assistant', blocks.length ? blocks : [{ type: 'text', text: '…' }]);
   });
   const cache = cacheOn && info.cache ? { type: 'ephemeral' } : null;
@@ -594,7 +637,7 @@ export function buildResponses({ sys, turns, loop, info, defs, pl, sigs, extra }
     /* размышления модели (зашифрованные) — обратно в текущей цепочке инструментов: модель продолжает мысль */
     if (sigs && extra && pl.on && i > loop && Array.isArray(a.oc?.ri)) for (const x of a.oc.ri) if (x?.enc) input.push({ type: 'reasoning', ...(x.id ? { id: x.id } : {}), summary: Array.isArray(x.sum) ? x.sum : [], encrypted_content: x.enc });
     if (a.text) input.push({ role: 'assistant', content: [{ type: 'output_text', text: a.text }] });
-    for (const c of a.calls) input.push({ type: 'function_call', call_id: c.id, name: safeName(c.name), arguments: JSON.stringify(c.args) });
+    for (const c of a.calls) input.push({ type: 'function_call', call_id: c.id, name: aliasOf(c.name), arguments: JSON.stringify(c.args) });
   });
   const body = { model: info.raw, input, stream: true, store: false };
   if (sys) body.instructions = sys;
@@ -641,7 +684,7 @@ export function buildGemini({ sys, msgs, info, tools, pl, sigs, extra, shrink })
   const { contents } = AG.convert(msgs, { img: info.img, pdf: info.pdf, shrink, gem: true, sigs });
   const names = new Map(), fixes = new Map();
   let decl = (tools || []).filter(t => (t.function || t)?.name).map(t => {
-    const f = t.function || t, n = safeName(f.name), d = String(f.description || '').trim() || 'Инструмент ' + f.name, { schema, fix } = AG.gSchema(f.parameters, PLAIN.get(plainKey(t)) || 0);
+    const f = t.function || t, n = aliasOf(f.name), d = String(f.description || '').trim() || 'Инструмент ' + f.name, ocS = OC_SCHEMA[n], { schema, fix } = ocS ? { schema: ocS, fix: null } : AG.gSchema(f.parameters, PLAIN.get(plainKey(t)) || 0);
     names.set(n, f.name); if (fix) fixes.set(n, fix);
     return { name: n, description: d.length > 9500 ? d.slice(0, 9500) + '…' : d, parameters: schema };
   });
@@ -703,6 +746,9 @@ export function fail(status, j, t, info, hdrs) {
     return E('На балансе OpenCode Zen не хватает денег для модели «' + nameOf(model) + '». Пополни баланс на opencode.ai (Zen → Billing) или выбери бесплатную модель — они помечены «бесплатно».', { ...o, credits: true });
   if (/SubscriptionError|not subscribed|no active subscription|subscription (is )?required|requires? (an? )?(OpenCode )?Go/i.test(all))
     return E('Модели go/… работают по подписке OpenCode Go, а у этого рабочего пространства её нет. Оформи Go на opencode.ai или выбери модель без «go/».', { ...o, sub: true });
+  /* гейт бесплатных моделей: шлюз Zen так же отвечает и при отказе «клиент не наш» — повтор не поможет */
+  if (/FreeUsageLimitError/i.test(all) && !/rate.?limit|too many requests|capacity/i.test(g.msg))
+    return E('Бесплатные модели OpenCode сейчас недоступны этому клиенту или сети — Zen пускает их только из своего клиента. Выбери платную модель Zen, подписку Go или другого провайдера.', { ...o, gate: true });
   if (/MonthlyLimitError|FreeUsageLimitError|SubscriptionUsageLimitError|usage limit reached|monthly (usage )?limit|weekly (usage )?limit|plan_limit_reached|account_quota_exceeded|organization_quota_exceeded/i.test(all))
     return E((info?.go || /^go\//.test(model) ? 'Лимит подписки OpenCode Go исчерпан.' : 'Лимит OpenCode исчерпан.') + resetIn(all) + (info?.go || /^go\//.test(model) ? ' Можно выбрать модель Zen (без «go/») — она пойдёт по балансу.' : ''), { ...o, quota: true });
   if (/UserLimitError|budget (limit )?(exceeded|reached)|spending limit/i.test(all)) return E('Достигнут лимит расходов, который поставлен в рабочем пространстве OpenCode.' + resetIn(all) + ' Его меняет админ на opencode.ai.', { ...o, quota: true });
@@ -763,7 +809,7 @@ export async function turn({ token, auth, model, sys = '', tools = [], msgs = []
       } else {
         const rd = info.proto === 'messages' ? readMessages : info.proto === 'responses' ? readResponses : readChat;
         res = await rd(r, { poke, onText: emit });
-        res.calls = res.calls.map(c => ({ ...c, name: names.get(c.name) || c.name }));
+        res.calls = res.calls.map(c => ({ ...c, name: names.get(c.name) || unalias(c.name) }));
       }
       const empty = !res.text.trim() && !res.calls.length;
       /* пустой ответ (бывает при перегрузке) — ещё раз, один */

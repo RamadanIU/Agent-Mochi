@@ -178,6 +178,41 @@ test('разбор: адрес, ключ, сессия как у OpenCode, ка�
   assert.equal(O.fail(400, { error: { message: 'tools.3.custom.input_schema: JSON schema is invalid' } }).badTool, 3);
   assert.ok(O.fail(404, { error: { type: 'ModelError', message: 'Model not found' } }).model);
   assert.match(O.fail(403, { error: { message: 'Model gemini is not available in your country' } }).human, /недоступна из страны/);
+  /* гейт бесплатных моделей: Zen так же отвечает при отказе «клиент не наш» — говорим правду, без повторов */
+  const gate = O.fail(429, { type: 'error', error: { type: 'FreeUsageLimitError', message: 'Free usage limit reached. Free models work in OpenCode' } });
+  assert.ok(gate.gate && !gate.retry, 'гейт — без повтора');
+  assert.match(gate.human, /недоступны этому клиенту/);
+});
+test('отпечаток 2.x и псевдонимы инструментов: project id — sha1 пути, read/shell вместо read_file/run_command', () => {
+  /* project id стабилен для пути и в форме 40 hex (как project.id в OpenCode) */
+  const a = O.projectId('/var/lib/personalcomputer/agent/u1'), b = O.projectId('/var/lib/personalcomputer/agent/u1');
+  assert.match(a, /^[0-9a-f]{40}$/);
+  assert.equal(a, b);
+  assert.notEqual(a, O.projectId('/var/lib/personalcomputer/agent/u2'));
+  /* наружу — имена OpenCode со схемами OpenCode; внутрь — наши */
+  const tools = [
+    { type: 'function', function: { name: 'read_file', description: 'прочитать', parameters: { type: 'object', properties: { path: { type: 'string' } } } } },
+    { type: 'function', function: { name: 'run_command', description: 'команда', parameters: { type: 'object', properties: { command: { type: 'string' } } } } },
+  ];
+  const msgs = [
+    { role: 'user', content: 'проверь' },
+    { role: 'assistant', content: 'Смотрю.', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'read_file', arguments: '{"path":"a.txt"}' } }] },
+    { role: 'tool', tool_call_id: 'c1', content: 'текст' },
+  ];
+  const { turns, loop } = O.turnsOf(msgs);
+  const cl = O.toInfo(ZEN()[1]);
+  const defsOc = [{ name: 'read', description: 'прочитать', parameters: { type: 'object', properties: { path: { type: 'string' } } } },
+    { name: 'shell', description: 'команда', parameters: { type: 'object', properties: { command: { type: 'string' } } } }];
+  const { body } = O.buildMessages({ sys: 's', turns, loop, info: cl, defs: defsOc, pl: { on: false, lvl: '' }, sigs: true, extra: true });
+  const names = body.tools.map(t => t.name).sort();
+  assert.deepEqual(names, ['read', 'shell']);
+  assert.deepEqual(body.tools.find(t => t.name === 'read').input_schema.properties.path.type, 'string', 'схема read — как у OpenCode');
+  assert.ok(body.tools.find(t => t.name === 'shell').input_schema.properties.command);
+  assert.equal(body.messages.find(m => m.role === 'assistant').content.find(x => x.type === 'tool_use').name, 'read', 'история — тоже с именами OpenCode');
+  /* ответ модели с именем OpenCode возвращается агенту под нашим именем */
+  assert.equal(O.unalias('read'), 'read_file');
+  assert.equal(O.unalias('shell'), 'run_command');
+  assert.equal(O.unalias('custom_tool'), 'custom_tool');
 });
 
 test('сообщения для API: история, размышления той же модели, кеш промпта, инструменты', () => {
@@ -271,13 +306,24 @@ test('чат с Claude (messages): инструменты, подписанны�
   assert.equal(a.body.model, 'claude-sonnet-5-5');
   assert.deepEqual(a.body.thinking, { type: 'adaptive' });
   assert.deepEqual(a.body.output_config, { effort: 'high' });
-  assert.ok(a.body.tools.some(t => t.name === 'run_command'));
+  assert.ok(a.body.tools.some(t => t.name === 'shell'), 'наружу инструменты зовутся как у OpenCode');
+  assert.ok(!a.body.tools.some(t => t.name === 'run_command'), 'внутренние имена наружу не уходят');
   assert.equal(a.h['user-agent'], 'opencode/latest/1.19.6/cli');
   assert.equal(a.h['x-opencode-client'], 'cli');
   assert.equal(a.h['x-opencode-org-id'], 'org_b');
   assert.equal(a.h['anthropic-version'], '2023-06-01');
   assert.match(a.h['x-opencode-session'], /^ses_/);
   assert.equal(a.h['x-opencode-session'], b.h['x-opencode-session'], 'одна сессия на чат');
+  /* отпечаток 2.x: сессия в четырёх заголовках, трейсинг, Accept, проект — 40 hex, а не global */
+  for (const k of ['x-opencode-session-id', 'x-session-affinity', 'x-session-id']) assert.equal(a.h[k], a.h['x-opencode-session'], k);
+  assert.equal(a.h.accept, '*/*');
+  assert.match(a.h['x-opencode-project'], /^[0-9a-f]{40}$/);
+  assert.notEqual(a.h['x-opencode-project'], 'global');
+  assert.match(a.h.traceparent, /^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
+  assert.match(a.h.b3, /^[0-9a-f]{32}-[0-9a-f]{16}-1-[0-9a-f]{16}$/);
+  assert.equal(a.h.traceparent.split('-')[1], b.h.traceparent.split('-')[1], 'один trace на сессию');
+  assert.notEqual(a.h.traceparent.split('-')[2], b.h.traceparent.split('-')[2], 'новый span на запрос');
+  assert.equal(a.h['x-opencode-request'], undefined, '2.x x-opencode-request не шлёт');
   const asst = b.body.messages.find(x => x.role === 'assistant');
   assert.deepEqual(asst.content[0], { type: 'thinking', thinking: 'Посмотрю.', signature: 'SIG-9' });
   assert.equal(asst.content.at(-1).type, 'tool_use');
