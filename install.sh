@@ -821,6 +821,13 @@ EOF
   orc personalcomputer-updater root:root "Personal Computer — обновление и доступ агента по кнопкам в настройках" "" "$STATE" "HOME=/root" "$APP/bin/personalcomputer-update watch"
 fi
 
+# ---------- OpenCode serve (C): настоящий клиент OpenCode для бесплатных моделей ----------
+# Ставим при каждой установке/обновлении: служба нужна, чтобы провайдер OpenCode работал так же, как сам OpenCode.
+# Уже стоит — скрипт ничего не перекачивает, только поднимает службу с тем же паролем.
+if [ "$INIT" = systemd ] && [ -x "$APP/bin/personalcomputer-ocserve" ]; then
+  bash "$APP/bin/personalcomputer-ocserve" install >/dev/null 2>&1 || echo "  ! OpenCode serve не установился — провайдер OpenCode будет работать без режима настоящего клиента" >&2
+fi
+
 # ---------- команда personalcomputer ----------
 cat > /usr/local/bin/personalcomputer <<EOF
 #!/bin/sh

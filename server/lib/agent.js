@@ -1078,9 +1078,10 @@ export class Chat extends EventEmitter {
        доступ по входу живёт ограниченно — обновляем заранее, а если OpenCode сказал «доступ истёк» — обновляем и
        повторяем, пока пользователь ничего не увидел */
     if (OC.isOpencode(S.base)) {
-      /* режим C: настоящий клиент OpenCode (opencode serve) проходит гейт бесплатных моделей; он сам исполняет
-         инструменты в своей рабочей папке, поэтому здесь у агента нет пошагового цикла — только задача и ответ */
-      if (OCS.isServe() && S.ocServe !== false) {
+      /* режим C всегда включён, когда служба настоящего клиента установлена: opencode serve проходит гейт
+         бесплатных моделей и сам исполняет инструменты в рабочей папке. Нет службы — идём обычным путём.
+         Переключателя нет: настроен адрес и пароль — режим работает. */
+      if (OCS.isServe()) {
         this.partial = '';
         const r = await OCS.run({ model: S.model, text: this.taskText(), dir: userDir(this.u), signal: sig,
           onText: d => { this.partial += d; this.emit('delta', d, this.cid); } });

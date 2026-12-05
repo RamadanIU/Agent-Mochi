@@ -46,7 +46,8 @@ write_env() {
 do_install() {
   need_root install
   install_bin
-  local pw; pw=$(head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '\n')
+  local pw; pw=$(grep -oP '(?<=^PERSONALCOMPUTER_OC_SERVE_PASSWORD=).*' "$ENVF" 2>/dev/null | head -1)
+  [ -n "$pw" ] || pw=$(head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '\n')
   write_env "$pw"
   cat > "$SVC" <<EOF
 [Unit]
