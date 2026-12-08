@@ -343,5 +343,7 @@ export async function runSubagent(chat, a, sig, { friendly = e => e.message, pro
     clearTimeout(tt);
     /* картинки view_image субагента лежали рядом с вложениями чата — больше не нужны */
     try { chat.dropParts(hist); } catch {}
+    /* его токены — тоже потрачены: в итог чата отдельной строкой («Сводка») */
+    try { chat.addSub?.(sub.doc.v.st); } catch {}
   }
 }
