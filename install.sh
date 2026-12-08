@@ -418,7 +418,7 @@ fi
 [ -f "$SRC/server/personalcomputer.js" ] && [ -f "$SRC/index.html" ] || die "В $SRC нет server/personalcomputer.js — это точно код Personal Computer?"
 rm -rf "$PREFIX/app.new"; mkdir -p "$PREFIX/app.new"
 cp -r "$SRC/index.html" "$SRC/sw.js" "$SRC/manifest.webmanifest" "$SRC/icons" "$SRC/server" "$PREFIX/app.new/"
-rm -rf "$PREFIX/app.new/server/test" "$PREFIX/app.new/server/.dev"
+rm -rf "$PREFIX/app.new/server/test" "$PREFIX/app.new/server/.dev" "$PREFIX/app.new/icons/src"
 printf '{"repo":"%s","ref":"%s","commit":"%s","installed":"%s"}\n' "$REPO" "$REF" "$BUILD_COMMIT" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$PREFIX/app.new/build.json"
 chmod -R u=rwX,go=rX "$PREFIX/app.new"; chmod 0755 "$PREFIX/app.new/server/bin/"*
 "$NODE" --check "$PREFIX/app.new/server/personalcomputer.js" || die "Код не прошёл проверку синтаксиса"

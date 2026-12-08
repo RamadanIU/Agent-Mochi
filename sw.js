@@ -1,8 +1,9 @@
 /* Personal Computer: офлайн-кэш страницы — «сначала сеть» (обновления приходят сразу), из кэша — только если сервер
    не ответил. /api/, /term/ и /srv/ не кэшируются вовсе. */
-const V = 'personalcomputer-v7';
+const V = 'personalcomputer-v8';
+/* значки и манифесты тем (icons/…) берутся из сети и попадают в кэш при первом запросе — заранее кэшируем только тему по умолчанию */
 const CORE = ['./', './index.html', './theme-modern.css', './pet-modern.js', './manifest.webmanifest',
-  './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-192.png', './icons/maskable-512.png'];
+  './icons/girl-64.png', './icons/girl-192.png', './icons/girl-512.png', './icons/girl-mask-192.png', './icons/girl-mask-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(V).then(c => c.addAll(CORE)).then(() => self.skipWaiting()));
