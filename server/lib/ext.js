@@ -466,11 +466,13 @@ export async function agentExt(chat, off = {}) {
   if (lazy.length) defs.push(CONNECT_TOOL);
   for (const t of MANAGE_TOOLS) if (off[t.function.name] !== false) defs.push(t);
   /* навыки — только имена: описания и текст модель берёт через skill, когда нужно */
-  const prompt = hints + (skills.length ? '\nНавыки (готовые инструкции; если задача может подойти — загрузи навык через skill): ' + skills.map(k => k.name).join(', ') + '.' : '')
+  const skillsPrompt = skills.length ? '\nНавыки (готовые инструкции; если задача может подойти — загрузи навык через skill): ' + skills.map(k => k.name).join(', ') + '.' : '';
+  const prompt = hints + skillsPrompt
     + (lazy.length ? '\nMCP-серверы по запросу (их инструменты подключает mcp_connect): ' + lazy.join('; ') + '.' : '')
     + (down.length ? '\nMCP-серверы сейчас не отвечают: ' + down.join(', ') + '.' : '')
     + (slow.length ? '\nMCP-серверы ещё подключаются (их инструменты появятся позже): ' + slow.join(', ') + '.' : '');
-  return { defs, route, prompt };
+  /* skillsPrompt — часть prompt (для сводки: сколько занимают навыки) */
+  return { defs, route, prompt, skillsPrompt };
 }
 
 function scrubSecrets(chat, o) {

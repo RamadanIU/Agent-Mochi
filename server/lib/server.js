@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { CFG } from './config.js';
 import { ensureDir, flushAll, seal } from './store.js';
 import * as A from './auth.js';
-import { getChat, resumeAll, DEF_SETTINGS, MAX_STEPS, toolCatalog, setTools, hooks } from './agent.js';
+import { getChat, resumeAll, DEF_SETTINGS, MAX_STEPS, toolCatalog, setTools, hooks, noteCtx } from './agent.js';
 import * as SA from './subagent.js';
 import { apiFetch, cfBlock, cfMessage } from './net.js';
 import * as QW from './qwen.js';
@@ -122,7 +122,7 @@ const convId = c => typeof c === 'string' && /^[0-9a-f]{12}$/.test(c) ? c : unde
 let page = null;
 function loadPage() {
   const src = fs.readFileSync(path.join(CFG.web, 'index.html'), 'utf8')
-    .replace(/<\/body>(?![\s\S]*<\/body>)/, '<script src="srv/client.js"></script>\n</body>');
+    .replace(/<\/body>(?![\s\S]*<\/body>)/, '<script src="srv/client.js"></script>\n<script src="srv/insight.js"></script>\n</body>');
   const hashes = [...src.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => `'sha256-${crypto.createHash('sha256').update(m[1]).digest('base64')}'`);
   const csp = ["default-src 'self'", `script-src 'self' ${hashes.join(' ')}`, "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:", "font-src 'self' data:",
     "connect-src 'self'", "media-src 'self' data: blob:", "frame-src 'self'", "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'"].join('; ');
@@ -133,6 +133,7 @@ const STATIC = {
   '/sw.js': ['sw.js', 'text/javascript; charset=utf-8'],
   '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'],
   '/srv/client.js': [path.join('server', 'public', 'client.js'), 'text/javascript; charset=utf-8'],
+  '/srv/insight.js': [path.join('server', 'public', 'insight.js'), 'text/javascript; charset=utf-8'],
   '/theme-modern.css': [path.join('server', 'public', 'theme-modern.css'), 'text/css; charset=utf-8'],
   '/pet-modern.js': [path.join('server', 'public', 'pet-modern.js'), 'text/javascript; charset=utf-8'],
   '/srv/pdf-reader.mjs': [path.join('server', 'public', 'pdf-reader.mjs'), 'text/javascript; charset=utf-8'],
@@ -372,6 +373,8 @@ async function models(c, b) {
   const arr = Array.isArray(j) ? j : Array.isArray(j?.data) ? j.data : Array.isArray(j?.models) ? j.models : null;
   if (!arr) throw new HttpErr(502, 'format');
   let ids = arr.map(m => typeof m === 'string' ? m : m && (m.id || m.name || m.model)).filter(x => typeof x === 'string' && x);
+  /* размеры окон моделей (OpenRouter и другие шлюзы присылают context_length) — для сводки по долгому нажатию на компьютер */
+  noteCtx(base, arr);
   /* агент всегда шлёт инструменты: модели, которые про них не знают (OpenRouter это сообщает), отвечают 404 */
   const tl = arr.filter(m => Array.isArray(m?.supported_parameters) && m.supported_parameters.includes('tools')).map(m => m.id);
   if (tl.length) ids = tl;
@@ -881,6 +884,10 @@ async function api(req, res, url) {
     /* прежняя «Очистить чат»: теперь — новый чат, а прошлый остаётся в истории */
     /* размышления модели в чате (окно по долгому нажатию на компьютер): c — какой чат, по умолчанию тот, где работает агент */
     case '/api/chat/thoughts': if (M === 'GET') { const c = url.searchParams.get('c'); return json(res, 200, { list: chat.thoughts(c ? convId(c) : undefined) }); } break;
+    /* сводка (то же окно, вкладка «Обзор» и остальные): токены, окно, шаги, инструменты — одним ответом */
+    case '/api/chat/insight': if (M === 'GET') { const c = url.searchParams.get('c'); return json(res, 200, chat.insight(c && chat.has(convId(c)) ? convId(c) : undefined)); } break;
+    /* размер окна модели, который задал пользователь (0 — снова брать у провайдера) */
+    case '/api/chat/window': if (M === 'POST') { try { return json(res, 200, { win: chat.setWindow((await jbody(req)).n) }); } catch (e) { throw new HttpErr(e.status || 400, e.message); } } break;
     case '/api/chat/clear': if (M === 'POST') return json(res, 200, { ok: true, c: await chat.fresh() }); break;
     /* история чатов: список (с поиском), новый чат */
     case '/api/chats':

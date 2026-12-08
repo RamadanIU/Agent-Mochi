@@ -31,6 +31,8 @@ export async function fakeModel(script) {
     if (step.delay) await sleep(step.delay);
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     const ev = d => res.write('data: ' + JSON.stringify({ choices: [{ delta: d }] }) + '\n\n');
+    /* размышления: reasoning_content, как у DeepSeek/Kimi/Qwen — до ответа */
+    if (step.reasoning) for (const w of step.reasoning.match(/.{1,40}/gs)) { ev({ reasoning_content: w }); await sleep(2); }
     if (step.text) for (const w of step.text.match(/.{1,5}/gs)) { ev({ content: w }); await sleep(5); }
     (step.tools || []).forEach((t, i) => ev({ tool_calls: [{ index: i, id: 'c' + calls.length + i, function: { name: t.name, arguments: t.raw ?? JSON.stringify(t.args) } }] }));
     if (step.usage) res.write('data: ' + JSON.stringify({ choices: [], usage: step.usage }) + '\n\n');

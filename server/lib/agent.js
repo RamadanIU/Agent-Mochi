@@ -160,6 +160,67 @@ export function cacheOf(u) {
   const v = [d.cached_tokens, u.prompt_cache_hit_tokens, u.cached_tokens].find(x => x != null && x !== '' && Number.isFinite(+x));
   return v == null || !(inp > 0) ? null : { in: inp, hit: Math.max(0, Math.min(+v, inp)) };
 }
+/* usage ответа модели → { in, out, rs, hit, ck }: токены входа и выхода, из выхода — размышления, из входа — взято из кэша
+   (ck — провайдер про кэш сообщает); null, если usage не прислали. Anthropic считает вход без кэша
+   (input_tokens + cache_read + cache_creation), остальные — целиком (prompt_tokens, input_tokens у Responses API) */
+export function usageOf(u) {
+  if (!u || typeof u !== 'object') return null;
+  const n = x => { x = +x; return Number.isFinite(x) && x > 0 ? Math.round(x) : 0; };
+  const cr = n(u.cache_read_input_tokens), cw = n(u.cache_creation_input_tokens);
+  const inp = n(u.prompt_tokens) || n(u.input_tokens) + cr + cw, out = n(u.completion_tokens) || n(u.output_tokens);
+  if (!inp && !out) return null;
+  const o = u.completion_tokens_details || u.output_tokens_details || {}, c = cacheOf(u);
+  return { in: inp, out, rs: Math.min(out, n(o.reasoning_tokens) || n(u.reasoning_tokens)), hit: c ? c.hit : Math.min(inp, cr), ck: c || 'cache_read_input_tokens' in u ? 1 : 0 };
+}
+/* из чего состоит разговор в окне. msgs — то, что уходит модели (Chat.wire): токены (оценка по размеру) по видам — твои сообщения (user),
+   ответы и вызовы модели (ai), результаты инструментов (res); pend — что добавили после последнего ответа модели (результаты свежих
+   инструментов: она их ещё не получила), в виды не входит; top — самые тяжёлые куски разговора с подписью */
+export function splitMsgs(msgs) {
+  const sum = { user: 0, ai: 0, res: 0 }, items = [], fn = new Map(), tk = s => s ? tokens(s) : 0;
+  let last = msgs.length, pend = 0;
+  while (last > 0 && msgs[last - 1].role !== 'assistant') last--;
+  for (const m of msgs) for (const c of m.tool_calls || []) fn.set(c.id, c.function);
+  const text = c => typeof c === 'string' ? c : Array.isArray(c) ? c.map(p => typeof p?.text === 'string' ? p.text : '').join('') : '';
+  const arg = s => {
+    let a = {}; try { a = JSON.parse(s) || {}; } catch {}
+    const v = a.path ?? a.command ?? (Array.isArray(a.urls) ? a.urls[0] : a.url) ?? (Array.isArray(a.search_queries) ? a.search_queries[0] : a.query ?? a.objective) ?? a.name
+      ?? Object.values(a).find(x => typeof x === 'string' && x !== a.action) ?? a.action ?? '';
+    return oneLine(v, 70);
+  };
+  const lab = f => f.name + (arg(f.arguments) ? ' · ' + arg(f.arguments) : '');
+  msgs.forEach((m, i) => {
+    const wait = i >= last, add = (k, n, label) => { if (wait) pend += n; else { sum[k] += n; if (n >= 150) items.push({ k, n, label }); } };
+    if (m.role === 'tool') { const f = fn.get(m.tool_call_id); add('res', tk(text(m.content)), f ? lab(f) : 'результат инструмента'); }
+    else if (m.role === 'assistant') {
+      add('ai', tk(text(m.content)), 'ответ: «' + oneLine(text(m.content), 50) + '»');
+      for (const c of m.tool_calls || []) add('ai', tk(c.function.name) + tk(c.function.arguments), 'вызов · ' + lab(c.function));
+      const rz = m.reasoning_content || m.reasoning || m.reasoning_details;
+      if (rz) add('ai', tk(typeof rz === 'string' ? rz : JSON.stringify(rz)), 'размышления');
+    } else add('user', tk(text(m.content)) + (m._att || 0), 'ты: «' + oneLine(text(m.content), 50) + '»');
+  });
+  return { ...sum, pend, top: items.sort((a, b) => b.n - a.n).slice(0, 8) };
+}
+/* размеры окон моделей, которые удалось узнать из списков провайдера (OpenRouter и другие шлюзы присылают context_length) */
+const CTXLEN = new Map();
+export function noteCtx(base, list) {
+  const b = String(base || '').trim().replace(/\/+$/, '');
+  for (const m of Array.isArray(list) ? list : []) {
+    const id = typeof m === 'object' && m ? m.id || m.name || m.model : null, n = +(m?.context_length || m?.context_window || m?.max_context_length || m?.max_model_len);
+    if (typeof id === 'string' && n > 0) CTXLEN.set(b + '|' + id, Math.round(n));
+  }
+  while (CTXLEN.size > 4000) CTXLEN.delete(CTXLEN.keys().next().value);
+}
+/* окно выбранной модели → { n, src }: api — сообщил провайдер, user — задал пользователь в сводке, n = 0 — неизвестно.
+   Угадывать по названию не пытаемся: ошибка в «заполнено на 100%» хуже, чем честное «не знаю» */
+export function ctxWindow(S) {
+  const m = S.model, b = String(S.base || '').trim().replace(/\/+$/, '');
+  const info = KR.isKiro(b) ? KR.modelInfo(m) : AG.isAntigravity(b) ? AG.modelInfo(m) : OC.isOpencode(b) ? OC.catInfo(m) || OC.modelInfo(m) : ZC.isZcode(b) ? ZC.modelInfo(m)
+    : NV.isNvidia(b) ? NV.modelInfo(m) : DSA.isDsApi(b) ? DSA.modelInfo(m) : CO.isCoarena(b) ? CO.modelInfo(m) : null;
+  const mine = +(S.ctxWin || {})[b + '|' + m];
+  if (mine > 0) return { n: Math.round(mine), src: 'user' };
+  const n = Math.round(+info?.ctx || CTXLEN.get(b + '|' + m) || 0);
+  return n > 0 ? { n, src: 'api' } : { n: 0, src: '' };
+}
 const hostOf = base => { try { return new URL(base).hostname.toLowerCase(); } catch { return ''; } };
 /* подсказки кэшу в теле запроса (только тем, кто их понимает — чужое поле другой шлюз может и не принять):
    OpenAI — prompt_cache_key: запросы одного чата попадают на машину, где лежит его кэш;
@@ -236,6 +297,9 @@ export function friendly(e) {
    Название сначала — начало первого сообщения, после второго ответа его придумывает модель (если не переименовали сами) */
 const MAX_CONVS = 300, UNDO_MS = 60000;
 const newConv = () => ({ hist: [], log: [], seq: 0, run: null, cwd: null, sess: rid(16) });
+/* итоги учёта (см. Chat.meter): запросов к модели; токены — вход, выход, из выхода мысли; hit — из кэша при cin входа (там, где провайдер о кэше сообщает);
+   est — сколько ответов посчитано по оценке; ms — ждали модель; by — по инструментам */
+const newStat = () => ({ calls: 0, in: 0, out: 0, rs: 0, hit: 0, cin: 0, est: 0, ms: 0, t0: 0, by: {} });
 const oneLine = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s; };
 const TITLE_SYS = 'Придумай короткое название для чата по его началу: 2–5 слов, суть темы, на языке пользователя. Без кавычек, точки в конце, эмодзи и слов «чат», «диалог», «разговор», «вопрос». Ответь только названием.';
 /* ответ модели → название: без рассуждений (<think>), разметки, кавычек и «Название:» */
@@ -495,13 +559,148 @@ export class Chat extends EventEmitter {
 
   /* ---------- размышления модели: по шагам, отдельно от журнала ----------
      tools — что модель сделала после размышления (подписи шагов, как в облачке) */
-  thought(text, calls, said) {
+  /* n — номер шага в учёте (см. meter), tok — сколько токенов заняли мысли */
+  thought(text, calls, said, n, tok) {
     const th = this.doc.v.th ||= [];
     const tools = calls.map(c => { let a = {}; try { a = JSON.parse(c.function.arguments || '{}') || {}; } catch {} const n = c.function.name; return (said.has(n) && actionText(a.action)) || labelFor(n, a); });
-    th.push({ t: Date.now(), text: String(text).slice(-20000), ...(tools.length ? { tools } : {}) });
+    th.push({ t: Date.now(), ...(n ? { n } : {}), ...(tok ? { tok } : {}), text: String(text).slice(-20000), ...(tools.length ? { tools } : {}) });
     if (th.length > 300) th.splice(0, th.length - 300);
   }
   thoughts(id = this.cid) { return this.peek(id).th || []; }
+
+  /* ---------- учёт: токены, время, инструменты ----------
+     Окно «Сводка» (долгое нажатие на компьютер) показывает, сколько потрачено и куда ушло окно. Всё лежит в разговоре и живёт с ним:
+     st — итоги за всё время, steps — последние 300 шагов (вызовов модели) с токенами, cx — что занимает окно в каждом запросе
+     (подсказка и инструменты). Точные числа — из usage ответа; провайдер его не прислал — оценка по размеру текста (x < 2) */
+  meter({ t, ms, use, used, cache, finish, text, calls, think, sys, tools, X, ctx }) {
+    const v = this.doc.v, st = v.st ||= newStat();
+    const outE = tokens([text || '', calls.map(c => c.function)]), thE = think ? tokens(think) : 0;
+    let inn, out, rs = 0, hit = 0, ck = 0, x = 2;
+    if (use) ({ in: inn, out, rs, hit, ck } = use);
+    /* провайдер назвал вход и сумму (Google, OpenCode): выход — разница */
+    else if (cache && used >= cache.in) { inn = cache.in; out = used - cache.in; hit = cache.hit; ck = 1; }
+    else if (used) { out = Math.min(used, outE + thE); inn = used - out; x = 1; }
+    else { out = outE + thE; inn = Math.max(0, ctx - out); x = 0; }
+    const re = !rs && thE ? 1 : 0;
+    if (re) rs = Math.min(out, thE);
+    const n = ++st.calls;
+    st.in += inn; st.out += out; st.rs += rs; st.ms += ms; st.t0 ||= t;
+    if (ck) { st.cin += inn; st.hit += hit; }
+    if (x < 2) st.est++;
+    const S = v.steps ||= [];
+    S.push({ n, t, ms, in: inn, out, ...(rs ? { rs } : {}), ...(re ? { re } : {}), ...(ck ? { hit } : {}), ctx, x, ...(finish ? { fin: String(finish).slice(0, 30) } : {}), seq: v.seq, ...(text ? { say: oneLine(text, 200) } : {}), tc: calls.length });
+    if (S.length > 300) S.splice(0, S.length - 300);
+    /* постоянная часть окна: системная подсказка, схемы инструментов (встроенные, MCP, навыки) и подсказки о них */
+    const pr = X.prompt ? tokens(X.prompt) : 0, sk = X.skillsPrompt ? tokens(X.skillsPrompt) : 0, cx = { sys: Math.max(0, tokens(sys) - pr), tool: 0, mcp: Math.max(0, pr - sk), skill: sk };
+    for (const d of tools) cx[X.route.has(d.function.name) ? 'mcp' : d.function.name === 'skill' ? 'skill' : 'tool'] += tokens(d);
+    v.cx = cx;
+    return n;
+  }
+  /* ---------- сводка по чату: окно по долгому нажатию на компьютер ----------
+     Одним ответом: модель и её окно, токены (за всё время и по шагам), из чего состоит окно и что в нём тяжелее всего,
+     задачи → шаги → инструменты. Мысли — только заголовком (текст — thoughts). id — любой чат из истории */
+  insight(id = this.cid) {
+    const own = id === this.cid, v = this.peek(id), S = this.settings(), now = Date.now();
+    const steps = v.steps || [], L = [...(v.log || [])].sort((a, b) => a.seq - b.seq), th = v.th || [], st = v.st || null, cx = v.cx || null;
+    const win = ctxWindow(S), last = steps.at(-1), tl = L.filter(e => e.kind === 'tool');
+    /* окно. Постоянное (подсказка, инструменты) — из учёта последнего шага, разговор — из истории. Всё это оценка по размеру текста;
+       когда провайдер назвал итог (usage последнего шага), все части подгоняются под него одним коэффициентом — у них общая погрешность
+       оценки (язык, JSON), поэтому доли честные, а сумма сходится с итогом. Не сходится слишком сильно — оценка как есть */
+    const sp = splitMsgs(this.wire({ stat: true }, v.hist || [])), est = (cx ? cx.sys + cx.tool + cx.mcp + cx.skill : 0) + sp.user + sp.ai + sp.res;
+    let exact = !!last && !!cx && last.x >= 1 && last.ctx === v.ctx && est > 0, k = exact ? v.ctx / est : 1;
+    if (k < 0.25 || k > 4) { k = 1; exact = false; }
+    const raw = [['sys', cx?.sys], ['tool', cx?.tool], ['mcp', cx?.mcp], ['skill', cx?.skill], ['user', sp.user], ['ai', sp.ai], ['res', sp.res]]
+      .map(([key, n]) => ({ k: key, n: (n || 0) * k })).filter(x => x.n > 0);
+    /* чат начат до учёта: подсказку и инструменты по отдельности не знаем, но итог есть — остаток окна одной строкой */
+    if (!cx && v.ctx > est) raw.unshift({ k: 'fix', n: v.ctx - est });
+    /* округление так, чтобы сумма частей сошлась с итогом ровно (лишние токены — частям с наибольшим остатком) */
+    const parts = raw.map(x => ({ k: x.k, n: Math.floor(x.n), r: x.n % 1 }));
+    let miss = Math.round(raw.reduce((a, x) => a + x.n, 0)) - parts.reduce((a, x) => a + x.n, 0);
+    for (const x of [...parts].sort((a, b) => b.r - a.r)) { if (miss-- <= 0) break; x.n++; }
+    const fit = parts.map(({ k: key, n }) => ({ k: key, n })).filter(x => x.n > 0);
+    if (sp.pend) fit.push({ k: 'pend', n: Math.round(sp.pend * k) });
+    const total = fit.reduce((a, x) => a + x.n, 0);
+    /* задачи → шаги → инструменты. Задача — от сообщения пользователя до следующего; шаг — вызов модели и её инструменты */
+    const tasks = [];
+    for (const e of L) if (e.kind === 'user' && !e.mid) tasks.push({ seq: e.seq, t: e.t, text: oneLine(e.text || (e.files || []).map(f => f.name).join(', '), 160), ...(e.files?.length ? { files: e.files.length } : {}), steps: [], ev: [] });
+    let head = null;
+    const into = seq => { let r = null; for (const t of tasks) { if (t.seq <= seq) r = t; else break; } return r || head || (head = { seq: 0, t: 0, text: '', cut: 1, steps: [], ev: [] }, tasks.unshift(head), head); };
+    const thBy = new Map(th.filter(x => x.n).map(x => [x.n, x]));
+    const rows = steps.map(s => { const q = thBy.get(s.n); return { ...s, tools: [], ...(q ? { th: { len: q.text.length, ...(q.tok ? { tok: q.tok } : {}), snip: oneLine(q.text, 240) } } : {}) }; });
+    const byN = new Map(rows.map(s => [s.n, s]));
+    for (const s of rows) into(s.seq).steps.push(s);
+    for (const e of tl) {
+      const row = { seq: e.seq, name: e.name, label: e.label || e.name, state: e.state, t: e.t, ...(e.u ? { u: e.u } : {}), ...(e.code ? { code: e.code } : {}), ...(e.tail ? { tail: e.tail } : {}),
+        ...(e.hint ? { hint: String(e.hint).slice(0, 600) } : {}), ...(e.tok ? { tok: e.tok } : {}), ...(e.sub ? { sub: e.sub } : {}) };
+      const s = byN.get(e.st);
+      if (s) { s.tools.push(row); continue; }
+      /* записи без учёта шага (чат до обновления или шаг уже вытеснен): одной группой в своей задаче */
+      const t = into(e.seq); let g = t.steps.find(x => x.legacy);
+      if (!g) t.steps.push(g = { n: 0, legacy: 1, t: e.t, tools: [] });
+      g.tools.push(row);
+    }
+    for (const e of L) {
+      const key = e.kind === 'error' ? 'err' : e.kind === 'note' ? 'note' : e.kind === 'file' ? 'file' : e.kind === 'user' && e.mid ? 'msg' : '';
+      if (!key) continue;
+      const t = into(e.seq);
+      if (t.ev.length < 40) t.ev.push({ k: key, t: e.t, text: oneLine(e.text || e.name, 200) });
+    }
+    const running = own && this.running;
+    for (const t of tasks) {
+      t.steps.sort((a, b) => a.n - b.n);
+      const ts = t.steps.flatMap(s => s.tools), real = t.steps.filter(s => !s.legacy);
+      const times = [t.t || Infinity, ...t.steps.map(s => s.t || Infinity)].filter(Number.isFinite);
+      if (!t.t) t.t = times.length ? Math.min(...times) : 0;
+      Object.assign(t, { n: real.length, tools: ts.length, bad: ts.filter(x => x.state === 'bad').length, in: real.reduce((a, s) => a + s.in, 0), out: real.reduce((a, s) => a + s.out, 0) });
+      t.ms = Math.max(0, Math.max(t.t, ...t.steps.map(s => (s.t || 0) + (s.ms || 0)), ...ts.map(x => x.u || x.t || 0), ...t.ev.map(x => x.t)) - t.t);
+    }
+    if (running && tasks.length) { const t = tasks.at(-1); t.run = 1; t.ms = Math.max(0, now - t.t); }
+    /* по инструментам: учёт за всё время; у чата до обновления — из журнала (без токенов) */
+    const by = st ? st.by : tl.reduce((m, e) => { const r = m[e.name] ||= { n: 0, bad: 0, ms: 0, tok: 0 }; r.n++; if (e.state === 'bad') r.bad++; r.ms += Math.max(0, (e.u || e.t) - e.t); return m; }, {});
+    /* чем занят агент сию секунду */
+    let act = null;
+    if (running) {
+      const r = tl.filter(e => e.state === 'run').at(-1);
+      act = this.chk ? { ph: 'wait', since: now } : r ? { ph: 'tool', since: r.t, label: r.label || r.name }
+        : { ph: 'model', since: Math.max(v.run?.t || 0, last ? last.t + last.ms : 0, ...tl.map(e => e.u || e.t)) };
+    }
+    const P = SA.provOf(S.base);
+    return { c: id, title: this.meta(id)?.title || '', now, own,
+      model: { id: S.model, prov: P.name, think: !!S.think, effort: S.effort || '' },
+      busy: !own && this.running ? { c: this.cid, t: this.meta()?.title || 'Новый чат' } : null,
+      run: running ? { t: v.run?.t || 0, steps: v.run?.steps || 0, origin: v.run?.origin || '', ...(this.subNow ? { sub: this.subNow } : {}), act } : null,
+      win, ctx: { total, exact, known: !!cx, ...(sp.pend ? { pend: Math.round(sp.pend * k) } : {}), ...(win.n ? { free: Math.max(0, win.n - total) } : {}) },
+      parts: fit, top: sp.top.map(x => ({ ...x, n: Math.round(x.n * k) })), curve: steps.slice(-100).map(s => ({ n: s.n, t: s.t, ctx: s.ctx })),
+      tot: st ? { calls: st.calls, in: st.in, out: st.out, rs: st.rs, hit: st.hit, cin: st.cin, est: st.est, ms: st.ms, t0: st.t0, ...(st.sub ? { sub: st.sub } : {}) } : null,
+      by: Object.entries(by).map(([name, r]) => ({ name, ...r })).sort((a, b) => b.tok - a.tok || b.n - a.n),
+      tasks, thN: th.length, lim: S.stepLimit !== false ? { steps: S.maxSteps, done: running ? (v.run?.steps || 0) - (v.run?.base || 0) : 0 } : null };
+  }
+  /* размер окна модели, который пользователь задал сам (сводка → «задать»); n = 0 — снова брать у провайдера */
+  setWindow(n) {
+    const S = this.settings(), key = String(S.base || '').trim().replace(/\/+$/, '') + '|' + S.model, W = this.set.v.ctxWin ||= {};
+    n = Math.round(+n);
+    if (n > 0) {
+      if (n < 1000 || n > 1e8) throw Object.assign(new Error('Окно модели — от 1 000 до 100 000 000 токенов'), { status: 400 });
+      delete W[key]; W[key] = n;
+    } else delete W[key];
+    const ks = Object.keys(W); while (ks.length > 60) delete W[ks.shift()];
+    this.set.save();
+    return ctxWindow(this.settings());
+  }
+  /* токены субагента — в итог чата отдельной строкой (у него свой контекст, но платит за него тот же чат) */
+  addSub(s) {
+    if (!s || !s.calls) return;
+    const r = (this.doc.v.st ||= newStat()).sub ||= { n: 0, calls: 0, in: 0, out: 0 };
+    r.n++; r.calls += s.calls; r.in += s.in; r.out += s.out;
+    this.doc.save();
+  }
+  /* итог по инструменту: сколько раз вызван, сколько сбоев, сколько работал и сколько токенов заняли его результаты */
+  tally(e) {
+    const by = (this.doc.v.st ||= newStat()).by, k = by[e.name] || Object.keys(by).length < 80 ? e.name : '…';
+    const r = by[k] ||= { n: 0, bad: 0, ms: 0, tok: 0 };
+    r.n++; if (e.state === 'bad') r.bad++;
+    r.ms += Math.max(0, (e.u || Date.now()) - e.t); r.tok += e.tok || 0;
+  }
 
   /* ---------- журнал для экрана ---------- */
   push(e) {
@@ -546,8 +745,9 @@ export class Chat extends EventEmitter {
     }
     return (this.doc.v.sysText ? this.doc.v.sysText + '\n\n' : '') + (parts.length ? parts.join('\n\n') : (this.doc.v.hist?.at(-1)?.content || ''));
   }
-  wire(o = {}) {
-    const S = this.settings(), H = this.doc.v.hist, co = CO.isCoarena(S.base), ag = AG.isAntigravity(S.base) || ZC.isZcode(S.base) || OC.isOpencode(S.base), key = rsKey(S);
+  /* H — чья история (по умолчанию — активного чата); o.stat — для сводки: вложения не читаем с диска, а оцениваем их по размеру файла (m._att, токены) */
+  wire(o = {}, H = this.doc.v.hist) {
+    const S = this.settings(), co = CO.isCoarena(S.base), ag = AG.isAntigravity(S.base) || ZC.isZcode(S.base) || OC.isOpencode(S.base), key = rsKey(S);
     const da = DSA.isDsApi(S.base), daBase = String(S.base || '').trim().replace(/\/+$/, '') + '|', nv = NV.isNvidia(S.base);
     /* модель DeepSeek только для текста (V4 Pro) — картинки и PDF не шлём: они лежат в inbox/, агент откроет их инструментами.
        NVIDIA: картинки — только моделям со зрением, PDF не принимает ни одна (файл лежит в inbox/, агент прочтёт его сам) */
@@ -568,8 +768,11 @@ export class Chat extends EventEmitter {
       /* Ollama не принимает историю, где аргументы вызова — не JSON-объект (обрезаны или пустые): шлём {} — модель и так получила ошибку */
       if (m.tool_calls) m.tool_calls = m.tool_calls.map(c => argsOk(c.function.arguments) ? c : { ...c, function: { ...c.function, arguments: '{}' } });
       if (_pf && lvl < 2 && rec.has(i)) {
-        const ps = this.loadParts(_pf).filter(p => lvl < 1 || p.type === 'image_url');
-        if (ps.length) m.content = [{ type: 'text', text: m.content }, ...(da ? ps.map(DSA.filePart) : ps)];
+        if (o.stat) { try { m._att = Math.min(4000, Math.max(300, Math.round(fs.statSync(this.partsFile(_pf)).size / 700))); } catch {} }
+        else {
+          const ps = this.loadParts(_pf).filter(p => lvl < 1 || p.type === 'image_url');
+          if (ps.length) m.content = [{ type: 'text', text: m.content }, ...(da ? ps.map(DSA.filePart) : ps)];
+        }
       } else if (_vi) m.content += lvl < 2 ? ' (картинка была открыта давно и уже не передаётся — открой её снова, если нужно)' : ' (модель не принимает картинки — изображение не передано, ты его не видишь)';
       out.push(m);
     }
@@ -685,8 +888,8 @@ export class Chat extends EventEmitter {
     this.seen.clear(); this.phKey = null;
     this.dropParts(this.doc.v.hist);
     this.dropParts((this.doc.v.queue || []).map(q => q.msg));
-    Object.assign(this.doc.v, { hist: [], log: [], th: [], run: null, sess: rid(16), act: [], queue: [], ctx: 0 });
-    delete this.doc.v.cache;
+    Object.assign(this.doc.v, { hist: [], log: [], th: [], run: null, sess: rid(16), act: [], queue: [], ctx: 0, steps: [] });
+    delete this.doc.v.cache; delete this.doc.v.st; delete this.doc.v.cx;
     this.doc.save();
     this.emit('reset', this.cid);
     this.emit('run', this.runState());
@@ -798,7 +1001,9 @@ export class Chat extends EventEmitter {
     const { tools, said } = withAction([...builtins().filter(on), ...X.defs]), names = new Set(tools.map(t => t.function.name));
     const ctx = { X, names };
     const sys = await until(this.system(names, X.prompt, offB), sig); chk();
-    const { text, calls, used, cache, qw, ds, rs, think } = await until(this.callModel(sys, tools, sig), sig); chk();
+    const t0 = Date.now();
+    const { text, calls, used, cache, qw, ds, rs, think, use, finish } = await until(this.callModel(sys, tools, sig), sig); chk();
+    const ms = Date.now() - t0;
     /* субагент после лимита шагов: только отчёт — вызовы инструментов не выполняем */
     if (this.noTools) calls.splice(0);
     /* _qw / _ds — скрытая метка чата Qwen / DeepSeek под ответом: следующий шаг продолжит тот же чат (см. webchat.js);
@@ -810,9 +1015,11 @@ export class Chat extends EventEmitter {
     if (cache) this.doc.v.cache = cache; else delete this.doc.v.cache;
     this.emit('ctx', this.doc.v.ctx, this.doc.v.cache || null);
     this.partial = '';
+    /* учёт шага: токены, время, постоянная часть окна — для сводки */
+    const n = this.meter({ t: t0, ms, use, used, cache, finish, text, calls, think, sys, tools, X, ctx: this.doc.v.ctx });
     /* размышления в чат не попадают: чат — только разговор, а что делает модель, и так видно по облачку компьютера.
-       Они лежат отдельно (th) — их открывает долгое нажатие на компьютер */
-    if (think) this.thought(think, calls, said);
+       Они лежат отдельно (th) — их открывает долгое нажатие на компьютер (там же — токены, шаги и инструменты) */
+    if (think) this.thought(think, calls, said, n, this.doc.v.steps.at(-1)?.rs);
     if (text) this.push({ kind: 'assistant', text });
     this.doc.save();
     if (!calls.length) return text;
@@ -826,7 +1033,7 @@ export class Chat extends EventEmitter {
       /* объяснение модели — подпись шага; инструменту поле не нужно */
       const act = said.has(nm) ? actionText(a.action) : '';
       if (said.has(nm)) delete a.action;
-      const e = this.push({ kind: 'tool', name: nm, label: act || labelFor(nm, a), hint: nm === 'run_command' ? String(a.command || '').slice(0, 2000) : FILE_TOOLS.has(nm) || nm === 'view_image' ? String(a.path || '').slice(0, 500) : '', state: 'run' });
+      const e = this.push({ kind: 'tool', name: nm, label: act || labelFor(nm, a), hint: nm === 'run_command' ? String(a.command || '').slice(0, 2000) : FILE_TOOLS.has(nm) || nm === 'view_image' ? String(a.path || '').slice(0, 500) : '', state: 'run', st: n });
       this.emit('tool', e);
       ctx.entry = e;
       let out;
@@ -838,12 +1045,14 @@ export class Chat extends EventEmitter {
       if (g !== this.gen) throw abortErr();
       out = String(out);
       e.state = /^Ошибка|\[таймаут|\[прервано|\[не выполнено/.test(out) ? 'bad' : 'ok';
+      e.tok = tokens(out); /* сколько токенов занял результат в разговоре (оценка) */
       /* для журнала на экране: код выхода команды и последняя строка вывода, если что-то не так («E: Could not get lock …») */
       if (nm === 'run_command') { const m = out.match(/\[код выхода: (-?\d+)\]/); if (m) e.code = +m[1]; }
       if (e.state === 'bad' || e.code) e.tail = tailLine(out);
       /* субагент вернул ошибку (JSON с status ≠ completed) — в журнале это сбой с причиной */
       if (e.sub && e.sub.status !== 'completed') { e.state = 'bad'; e.tail = e.sub.error || e.sub.status; }
       this.update(e);
+      this.tally(e);
       H.push({ role: 'tool', tool_call_id: tc.id, content: out });
       this.doc.save();
       chk();
@@ -1531,8 +1740,8 @@ export class Chat extends EventEmitter {
     if (!text && !calls.length) return { empty: true, finish, reasoning: !!think, text: '', calls: [] };
     const used = (+usage?.prompt_tokens || 0) + (+usage?.completion_tokens || 0);
     const rd = rdet.filter(Boolean), rs = rkey || rd.length ? { ...(rkey ? { [rkey]: think } : {}), ...(rd.length ? { reasoning_details: rd } : {}) } : null;
-    const cache = cacheOf(usage);
-    return { text, calls, used: used > 0 ? used : 0, ...(finish ? { finish } : {}), ...(cache ? { cache } : {}), ...(think.trim() ? { think: think.trim() } : {}), ...(rs ? { rs } : {}) };
+    const cache = cacheOf(usage), use = usageOf(usage);
+    return { text, calls, used: used > 0 ? used : 0, ...(use ? { use } : {}), ...(finish ? { finish } : {}), ...(cache ? { cache } : {}), ...(think.trim() ? { think: think.trim() } : {}), ...(rs ? { rs } : {}) };
   }
 
   /* убрать секрет (токен бота) из истории и журнала — он уже сохранён в защищённом месте */

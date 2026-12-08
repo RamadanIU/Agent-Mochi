@@ -1015,4 +1015,96 @@
 :root[data-theme=modern] .mp[data-busy] #mp-rf .pi{animation-timing-function:linear}
 @media(hover:hover){:root[data-theme=modern] .mp-o:hover:not(.on){background:var(--s2)}:root[data-theme=modern] .mp-f:hover{background:var(--s3);color:var(--fg)}:root[data-theme=modern] .mp-f[aria-pressed=true]:hover{background:var(--acc);color:var(--onacc)}:root[data-theme=modern] .mpo:hover{background:var(--s2);color:var(--fg)}:root[data-theme=modern] .mpb:hover{box-shadow:inset 0 0 0 1px var(--bd2)}}
 
+/* ---------- окно «Сводка» (server/public/insight.js): долгое нажатие на компьютер ----------
+   Пиксельные стили окна — в insight.js на переменных темы; здесь — шрифты (--n-*), карточки с тонкой линией, сегментный переключатель
+   вкладок, круглые отметки и гладкие значки. Серый фон окна и белые карточки поверх — как у списков настроек в системе */
+:root[data-theme=modern] .ins{--n-lbl:500 12px/1.35 var(--sans);--n-big:600 30px/1 var(--sans);--n-mid:600 24px/1.05 var(--sans);--n-num:500 14px/1.35 var(--sans);--n-txt:400 14px/1.45 var(--sans);--n-sm:400 12.5px/1.4 var(--sans);--n-up:none;--n-ls:0;
+  --c-sys:var(--p5);--c-fix:var(--p5);--c-tool:var(--p6);--c-user:var(--p1);--c-ai:var(--p2);--c-res:var(--p4);--c-pend:var(--hi);
+  --k-ok:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");
+  --k-bad:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3.2' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E");
+  --k-cv:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 5l7 7-7 7'/%3E%3C/svg%3E")}
+:root[data-theme=modern] .ins-b{padding:14px 14px 24px;background:var(--bg)}
+:root[data-theme=modern] .ins-now{gap:12px;padding:12px 20px;border-bottom:1px solid var(--bd);background:var(--card)}
+:root[data-theme=modern] .ins-dot{width:9px;height:9px;border-radius:50%;box-shadow:none}
+:root[data-theme=modern] .ins-now[data-s=run] .ins-dot{box-shadow:0 0 0 4px color-mix(in srgb,var(--ok) 22%,transparent)}
+:root[data-theme=modern] .ins-now[data-s=wait] .ins-dot{box-shadow:0 0 0 4px color-mix(in srgb,var(--warn) 22%,transparent)}
+:root[data-theme=modern] .ins-now[data-s=wait] .ins-dot,:root[data-theme=modern] .ins-now[data-s=else] .ins-dot{background:var(--warn)}
+:root[data-theme=modern] .ins-nt b{font:600 14px/1.35 var(--sans)}
+:root[data-theme=modern] .ins-nm b{font:500 13px/1.35 var(--sans);color:var(--fg)}
+:root[data-theme=modern] .ins .stabs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:2px;margin:12px 16px 2px;padding:3px;border:0;border-radius:12px;background:var(--s2)}
+:root[data-theme=modern] .ins .stabs button{margin:0;padding:8px 4px;border-radius:9px;background:none;color:var(--mut);font:500 13px/1.1 var(--sans);box-shadow:none;transition:background-color .15s,color .15s}
+:root[data-theme=modern] .ins .stabs button.on{top:0;margin:0;padding:8px 4px;background:var(--raise);color:var(--fg);box-shadow:var(--sh-s),0 0 0 1px var(--bd)}
+:root[data-theme=modern] .ins .stabs button:focus-visible{outline:2px solid var(--hi);outline-offset:1px;box-shadow:none}
+:root[data-theme=modern] .ins .stabs button.on:focus-visible{box-shadow:var(--sh-s),0 0 0 1px var(--bd)}
+@media(hover:hover){:root[data-theme=modern] .ins .stabs button:not(.on):hover{color:var(--fg);background:color-mix(in srgb,var(--card) 50%,transparent)}}
+:root[data-theme=modern] .ins-c,:root[data-theme=modern] .ins-tile,:root[data-theme=modern] .ins-tk,:root[data-theme=modern] .ins-ti{border-radius:14px;background:var(--card);box-shadow:0 0 0 1px var(--bd)}
+:root[data-theme=modern] .ins-c{padding:16px}
+:root[data-theme=modern] .ins-tile{padding:12px 12px 11px}
+:root[data-theme=modern] .ins-tiles{gap:10px}
+:root[data-theme=modern] .ins-tile b{margin:7px 0 4px}
+:root[data-theme=modern] .ins-nd b{margin-bottom:5px;font:600 14px/1.3 var(--sans);color:var(--fg)}
+:root[data-theme=modern] .ins-lk{text-decoration:underline 1px;text-underline-offset:3px;color:var(--fg)}
+:root[data-theme=modern] .ins-pct{padding:4px 9px;border-radius:999px;background:color-mix(in srgb,var(--ok) 16%,transparent);color:color-mix(in srgb,var(--ok) 80%,var(--fg));font:600 12px/1 var(--sans)}
+:root[data-theme=modern] .ins-pct[data-lv=warn]{background:color-mix(in srgb,var(--warn) 18%,transparent);color:color-mix(in srgb,var(--warn) 75%,var(--fg))}
+:root[data-theme=modern] .ins-pct[data-lv=bad]{background:color-mix(in srgb,var(--err) 16%,transparent);color:color-mix(in srgb,var(--err) 85%,var(--fg))}
+:root[data-theme=modern] .ins-bar{height:14px;border-radius:7px;background:var(--s2);box-shadow:inset 0 0 0 1px var(--bd)}
+:root[data-theme=modern] .ins-bar>i{min-width:2px;border-right:2px solid var(--card)}
+:root[data-theme=modern] .k-free{background:none}
+:root[data-theme=modern] .k-pend{background:repeating-linear-gradient(45deg,var(--c-pend) 0 3px,color-mix(in srgb,var(--c-pend) 40%,var(--card)) 3px 6px)}
+:root[data-theme=modern] .ins-sw{width:10px;height:10px;margin:3px;border-radius:3px;box-shadow:none}
+:root[data-theme=modern] .ins-sw.k-free{box-shadow:inset 0 0 0 1px var(--bd2)}
+:root[data-theme=modern] .ins-lg{gap:8px 22px}
+:root[data-theme=modern] .ins-dl>div,:root[data-theme=modern] .ins-cp li,:root[data-theme=modern] .ins-ev li{border-top:1px solid var(--bd)}
+:root[data-theme=modern] .ins-dl>div:first-child,:root[data-theme=modern] .ins-cp li:first-child{border-top:0}
+:root[data-theme=modern] .ins-dl>div{padding:9px 0}
+:root[data-theme=modern] .ins-mb{height:5px;border-radius:3px;background:var(--s2);overflow:hidden}
+:root[data-theme=modern] .ins-mb i{border-radius:3px}
+:root[data-theme=modern] .ins-more{font:500 12.5px/1.3 var(--sans);color:var(--mut)}
+:root[data-theme=modern] .ins-ch{gap:2px;background:repeating-linear-gradient(0deg,transparent 0 23px,var(--bd) 23px 24px)}
+:root[data-theme=modern] .ins-ch button{border-radius:3px 3px 0 0;background:var(--hi)}
+:root[data-theme=modern] .ins-ch button.hot{background:var(--warn)}
+:root[data-theme=modern] .ins-ch button:last-child{background:var(--ok)}
+:root[data-theme=modern] .ins-ch button:focus-visible{outline:2px solid var(--hi)}
+@media(hover:hover){:root[data-theme=modern] .ins-ch button:hover{background:var(--fg)}}
+:root[data-theme=modern] .ins-wf{gap:8px}
+:root[data-theme=modern] .ins-wf input{padding:10px 12px;border-radius:10px;background:var(--field);box-shadow:inset 0 0 0 1px var(--bd);font:400 14px/1.3 var(--sans)}
+:root[data-theme=modern] .ins-wf input:focus{box-shadow:var(--ring)}
+:root[data-theme=modern] .ins-bt{padding:10px 16px;border-radius:10px;background:var(--acc);color:var(--onacc);font:600 13px/1.2 var(--sans);box-shadow:none}
+:root[data-theme=modern] .ins-bt.gh{background:var(--s2);color:var(--fg)}
+:root[data-theme=modern] .ins-wm[data-s=err]{color:var(--err)}:root[data-theme=modern] .ins-wm[data-s=ok]{color:var(--ok)}
+:root[data-theme=modern] .ins-tk{margin-bottom:12px;overflow:hidden}
+:root[data-theme=modern] .ins-th{padding:13px 14px 12px}
+:root[data-theme=modern] .ins-th:focus-visible{box-shadow:inset 0 0 0 2px var(--hi)}
+:root[data-theme=modern] .ins-cv{width:10px;height:10px;margin-top:3px}
+:root[data-theme=modern] .ins-th[aria-expanded=true] .ins-cv{background:var(--fg)}
+:root[data-theme=modern] .ins-th .hd i{padding:2px 7px;border-radius:999px;background:color-mix(in srgb,var(--ok) 16%,transparent);color:color-mix(in srgb,var(--ok) 80%,var(--fg));font:600 11px/1.3 var(--sans)}
+:root[data-theme=modern] .ins-th .st b{color:var(--err)}
+:root[data-theme=modern] .ins-sl{padding:2px 16px 14px 24px}
+:root[data-theme=modern] .ins-s{border-left:1px solid var(--bd2)}
+:root[data-theme=modern] .ins-s::before{left:-5px;top:5px;width:9px;height:9px;border-radius:50%;background:var(--card);box-shadow:0 0 0 2px var(--bd2)}
+:root[data-theme=modern] .ins-s.fin::before{background:var(--ok);box-shadow:0 0 0 2px color-mix(in srgb,var(--ok) 28%,transparent)}
+:root[data-theme=modern] .ins-s.now::before{background:var(--warn);box-shadow:0 0 0 2px color-mix(in srgb,var(--warn) 28%,transparent)}
+:root[data-theme=modern] .ins-sh .tg{padding:2px 7px;border-radius:999px;background:var(--s2);color:var(--fg);font:500 11.5px/1.3 var(--sans)}
+:root[data-theme=modern] .ins-sh .tg.w{background:color-mix(in srgb,var(--warn) 20%,transparent);color:color-mix(in srgb,var(--warn) 70%,var(--fg))}
+:root[data-theme=modern] .ins-tb{padding:5px 8px 5px 4px;margin-left:-4px;border-radius:8px}
+@media(hover:hover){:root[data-theme=modern] button.ins-tb:hover{background:var(--s2)}}
+:root[data-theme=modern] button.ins-tb:focus-visible{outline:2px solid var(--hi);outline-offset:0}
+:root[data-theme=modern] .ins-mk{margin-top:4px}
+:root[data-theme=modern] li[data-s=run] .ins-mk{background:var(--warn);border-radius:50%}
+:root[data-theme=modern] .ins-pre{padding:8px 10px;border-radius:8px;background:var(--s2);box-shadow:none;font:400 12px/1.5 var(--mono)}
+:root[data-theme=modern] .ins-th2{padding:8px 10px;border-radius:9px;background:var(--s2);box-shadow:none}
+:root[data-theme=modern] .ins-th2 i{color:var(--fg);font-weight:500}
+:root[data-theme=modern] .ins-th2::after{background:var(--mut)}
+@media(hover:hover){:root[data-theme=modern] .ins-th2:hover{background:var(--s3)}}
+:root[data-theme=modern] .ins-ev{padding:0 16px 12px 24px}
+:root[data-theme=modern] .ins-ev li i{font:500 11.5px/1.3 var(--sans)}
+:root[data-theme=modern] .ins-ti{padding:14px 16px 15px}
+:root[data-theme=modern] .ins-ti .ac button{font:500 12.5px/1.3 var(--sans);color:var(--fg);text-decoration:underline 1px;text-underline-offset:3px}
+:root[data-theme=modern] .ins-tt{line-height:1.5}
+:root[data-theme=modern] .ins-hit{animation-name:inhitm}
+@keyframes inhitm{0%,40%{background:color-mix(in srgb,var(--hi) 14%,transparent)}}
+:root[data-theme=modern] .ins .wfoot .lnk{color:var(--mut)}
+:root[data-theme=modern] .ins-up{font:400 12px/1.3 var(--sans)}
+@media(prefers-reduced-motion:reduce){:root[data-theme=modern] .ins-hit{animation:none}}
+
 /* ---------- иконки (линейные) для современной темы — подменяют пиксельные --j-*, --i-*, --fi-* ---------- */

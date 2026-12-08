@@ -617,6 +617,8 @@ function onSub(d) {
 }
 
 /* ---------- поток событий ---------- */
+/* окно «Сводка» открыто — пусть обновится (сама не чаще раза в 0,6 с); закрыто — ничего не делает */
+function insightTouch() { try { window.personalComputerInsight && personalComputerInsight.touch(); } catch (x) {} }
 function connect() {
   if (es || !me) return;
   es = new EventSource('api/stream' + (view ? '?c=' + view : ''));
@@ -629,6 +631,8 @@ function connect() {
   es.addEventListener('queue', e => onQueue(JSON.parse(e.data).queue));
   /* субагент работает: компьютер зовёт помощника, в облачке — его модель и шаг (его кухня в чат не попадает) */
   es.addEventListener('subagent', e => onSub(JSON.parse(e.data)));
+  /* всё, что меняет картину работы, — и окно «Сводка» (если открыто) обновится */
+  ['snap', 'log', 'run', 'ctx', 'subagent'].forEach(k => es.addEventListener(k, insightTouch));
   es.addEventListener('chats', () => hist.changed());
   /* этот чат удалили (в другой вкладке или в Telegram) — переходим в новый */
   es.addEventListener('gone', () => hist.fresh(true));
@@ -3578,41 +3582,23 @@ if (window.personalComputerBoot) personalComputerBoot.onRetry = () => { if (hell
 setSt('подключаюсь к серверу…', 'on');
 hello();
 
-/* ---------- размышления модели: долгое нажатие на компьютер ----------
-   В чате их нет — там только разговор, а что делает модель, видно по облачку. Кому правда интересно, о чём она думала,
-   зажимает компьютер в шапке: открывается окно с размышлениями этого чата по шагам */
-const thd = document.createElement('dialog');
-thd.className = 'win thd'; thd.setAttribute('aria-labelledby', 'thd-h');
-thd.innerHTML = '<div class="wbar"><span></span><b id="thd-h">Размышления</b><span></span></div><div class="thb" id="thd-b"></div><div class="wfoot"><span></span><button class="p" id="thd-ok" type="button">Закрыть</button></div>';
-document.body.append(thd);
-$('#thd-ok').onclick = () => thd.close();
-thd.addEventListener('click', e => { if (e.target === thd) thd.close(); });
-async function openThoughts() {
-  const b = $('#thd-b'); b.textContent = 'Загружаю…'; if (!thd.open) thd.showModal();
-  try {
-    const { list } = await api('api/chat/thoughts' + (view ? '?c=' + encodeURIComponent(view) : ''));
-    b.textContent = '';
-    if (!list.length) { b.innerHTML = '<p class="thn">В этом чате модель ещё не размышляла — или она не показывает свои мысли.</p>'; return; }
-    list.forEach((x, i) => {
-      const s = document.createElement('section'), h = document.createElement('h4'), p = document.createElement('div');
-      h.textContent = 'Шаг ' + (i + 1) + ' · ' + HM.format(x.t); p.className = 'tht'; p.textContent = x.text;
-      s.append(h, p);
-      if (x.tools && x.tools.length) { const t = document.createElement('small'); t.textContent = 'Дальше: ' + x.tools.join(' · '); s.append(t); }
-      b.append(s);
-    });
-    b.scrollTop = b.scrollHeight;
-  } catch (e) { b.textContent = 'Не загрузилось: ' + e.message; }
-}
+/* ---------- сводка: долгое нажатие на компьютер ----------
+   В чате только разговор, а как идёт работа, видно по облачку. Кому интересно больше, зажимает компьютер в шапке: открывается
+   окно «Сводка» (server/public/insight.js) — заполненность контекстного окна и из чего оно состоит, токены, шаги и инструменты,
+   размышления модели. Показывает тот чат, что открыт сейчас; пока окно открыто, события ниже (touch) его обновляют */
+function openInsight() { const w = window.personalComputerInsight; if (w) w.open({ c: view || '' }); }
 /* зажал ~0,6 с, не сдвигая палец — окно; обычное касание (погладить, клавиатура) не трогаем, а «клик» после зажатия глушим */
 function longPress(el) {
   if (!el) return;
   let tm = 0, at = null, fired = false;
   const stop = () => { clearTimeout(tm); tm = 0; };
-  el.addEventListener('pointerdown', e => { if (e.button > 0) return; fired = false; at = [e.clientX, e.clientY]; stop(); tm = setTimeout(() => { tm = 0; fired = true; navigator.vibrate && navigator.vibrate(15); openThoughts(); }, 600); });
+  el.addEventListener('pointerdown', e => { if (e.button > 0) return; fired = false; at = [e.clientX, e.clientY]; stop(); tm = setTimeout(() => { tm = 0; fired = true; navigator.vibrate && navigator.vibrate(15); openInsight(); }, 600); });
   el.addEventListener('pointermove', e => { if (tm && at && Math.hypot(e.clientX - at[0], e.clientY - at[1]) > 10) stop(); });
   ['pointerup', 'pointercancel', 'pointerleave'].forEach(k => el.addEventListener(k, stop));
   el.addEventListener('click', e => { if (fired) { fired = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
   el.addEventListener('contextmenu', e => e.preventDefault());
+  /* с клавиатуры: Enter или пробел на компьютере (он в порядке Tab) */
+  el.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); openInsight(); } });
 }
 longPress(document.getElementById('room-cv'));
 })();
