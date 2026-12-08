@@ -179,6 +179,64 @@ test('приложение называется Personal Computer — и в ок
   assert.doesNotMatch(cl, /Мочи|МОЧИ/);
 });
 
+test('значок и заставка приложения — свои у каждой темы, светлые и тёмные', async () => {
+  const root = path.join(here, '..', '..');
+  const size = f => { const b = fs.readFileSync(path.join(root, 'icons', f)); assert.equal(b.toString('latin1', 1, 4), 'PNG', f); return [b.readUInt32BE(16), b.readUInt32BE(20)]; };
+  const bgs = new Set();
+  for (const t of ['girl', 'boy', 'lamp', 'modern']) for (const v of [t, t + '-dark']) {
+    const mf = JSON.parse(fs.readFileSync(path.join(root, 'icons', v + '.webmanifest'), 'utf8'));
+    /* манифест лежит в icons/ — адреса приложения те же, что у корневого, значит и установленное приложение то же */
+    assert.equal(mf.name, 'Personal Computer'); assert.equal(mf.id, './'); assert.equal(mf.start_url, '../'); assert.equal(mf.scope, '../');
+    assert.match(mf.background_color, /^#[0-9a-f]{6}$/); bgs.add(mf.background_color);
+    for (const ic of mf.icons) assert.deepEqual(size(ic.src), ic.sizes.split('x').map(Number), ic.src);
+    assert.deepEqual(mf.icons.map(i => i.purpose).sort(), ['any', 'any', 'maskable', 'maskable']);
+    assert.deepEqual(size(v + '-64.png'), [64, 64]); assert.deepEqual(size(v + '-180.png'), [180, 180]);
+    /* сервер отдаёт и манифест, и значки */
+    const r = await fetch(m.base + '/icons/' + v + '.webmanifest');
+    assert.equal(r.status, 200); assert.match(r.headers.get('content-type'), /^application\/manifest\+json/);
+    assert.match(r.headers.get('cache-control'), /no-cache/);
+    for (const f of [v + '-mask-512.png', v + '-180.png']) {
+      const p = await fetch(m.base + '/icons/' + f);
+      assert.equal(p.status, 200, f); assert.equal(p.headers.get('content-type'), 'image/png');
+    }
+  }
+  assert.equal(bgs.size, 8, 'у заставок одинаковый фон');
+  assert.equal((await fetch(m.base + '/icons/src/make.py')).status, 404);
+
+  /* страница выбирает вариант по теме и оформлению сразу, до отрисовки, и меняет его вместе с темой */
+  const src = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  assert.doesNotMatch(src, /<link rel="(icon|apple-touch-icon)"[^>]*href="data:/);
+  const code = [...src.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(x => x[1]).find(s => s.includes('personalComputerIcon'));
+  assert.ok(code && src.indexOf(code) < src.indexOf('</head>'));
+  const links = { manifest: { href: '' }, icon: { href: '' }, 'apple-touch-icon': { href: '' } };
+  const de = { dataset: { theme: 'lamp' } };
+  let dark = false, mo, mql;
+  const ctx = {
+    document: { documentElement: de, querySelector: s => links[/rel=([\w-]+)/.exec(s)[1]], head: { append() {} } },
+    matchMedia: () => ({ get matches() { return dark; }, addEventListener: (e, f) => { mql = f; } }),
+    MutationObserver: class { constructor(f) { mo = f; } observe() {} },
+    navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 14)', platform: 'Linux', maxTouchPoints: 5 },
+    setTimeout, clearTimeout, window: {},
+  };
+  vm.runInNewContext(code, ctx);
+  const now = () => [links.manifest.href, links.icon.href, links['apple-touch-icon'].href];
+  assert.deepEqual(now(), ['icons/lamp.webmanifest', 'icons/lamp-64.png', 'icons/lamp-180.png']);
+  dark = true; mql();
+  assert.equal(links.manifest.href, 'icons/lamp-dark.webmanifest');
+  de.dataset.theme = 'modern'; de.dataset.scheme = 'light'; mo();
+  assert.deepEqual(now(), ['icons/modern.webmanifest', 'icons/modern-64.png', 'icons/modern-180.png']);
+  de.dataset.scheme = 'dark'; dark = false; mo();
+  assert.equal(links.manifest.href, 'icons/modern-dark.webmanifest');
+  /* оформление «светлое/тёмное» выбирается только у современной темы, остальные — как в системе */
+  de.dataset.theme = 'boy'; mo();
+  assert.equal(links.manifest.href, 'icons/boy.webmanifest');
+  de.dataset.theme = ''; mo();
+  assert.equal(ctx.window.personalComputerIcon(), 'girl');
+  /* офлайн-кэш не ждёт удалённых значков */
+  const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
+  for (const f of sw.match(/'\.\/icons\/[^']+'/g)) assert.ok(fs.existsSync(path.join(root, f.slice(1, -1))), f);
+});
+
 test('поиск в интернете молчит — агент отвечает, не дожидаясь его 10 секунд', async () => {
   const first = await ask('привет');
   assert.ok(first < MCP_GRACE + 3000, 'первый ответ ждал ' + first + ' мс');

@@ -1,0 +1,184 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+  <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#2a2a31"/><stop offset=".55" stop-color="#141418"/><stop offset="1" stop-color="#09090b"/>
+  </linearGradient>
+  <radialGradient id="tileGlow" cx=".5" cy=".46" r=".52">
+    <stop offset="0" stop-color="#3d6dff" stop-opacity="0.42"/>
+    <stop offset=".55" stop-color="#3d6dff" stop-opacity="0.12"/>
+    <stop offset="1" stop-color="#3d6dff" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="tileRim" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#fff" stop-opacity="0.22"/><stop offset=".25" stop-color="#fff" stop-opacity="0"/>
+    <stop offset=".8" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.5"/>
+  </linearGradient>
+  <linearGradient id="alu" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#f6f7f9"/><stop offset=".45" stop-color="#d9dce2"/><stop offset="1" stop-color="#b7bbc4"/>
+  </linearGradient>
+  <linearGradient id="deckTop" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#c9cdd4"/><stop offset=".35" stop-color="#e4e6ea"/><stop offset="1" stop-color="#f7f8fa"/>
+  </linearGradient>
+  <linearGradient id="deckEdge" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#a9aeb8"/><stop offset="1" stop-color="#ffffff"/>
+  </linearGradient>
+  <linearGradient id="spill" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#5b9bff" stop-opacity=".28"/><stop offset=".5" stop-color="#5b9bff" stop-opacity=".06"/><stop offset="1" stop-color="#5b9bff" stop-opacity="0"/>
+  </linearGradient>
+  <linearGradient id="key" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#3a3d45"/><stop offset="1" stop-color="#1d1f24"/>
+  </linearGradient>
+  <linearGradient id="pad" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#dfe2e7"/><stop offset="1" stop-color="#eef0f3"/>
+  </linearGradient>
+  <linearGradient id="lip" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#c4c8cf"/><stop offset=".5" stop-color="#a3a8b1"/><stop offset="1" stop-color="#7e838d"/>
+  </linearGradient>
+  <linearGradient id="hinge" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#3b3e46"/><stop offset="1" stop-color="#15161a"/>
+  </linearGradient>
+  <radialGradient id="screen" cx=".5" cy=".45" r=".75">
+    <stop offset="0" stop-color="#173a6e"/><stop offset=".55" stop-color="#0b1d3d"/><stop offset="1" stop-color="#050b18"/>
+  </radialGradient>
+  <radialGradient id="bloom" cx=".5" cy=".42" r=".5">
+    <stop offset="0" stop-color="#4f8dff" stop-opacity=".35"/><stop offset="1" stop-color="#4f8dff" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="eye" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#ffffff"/><stop offset=".6" stop-color="#eef4ff"/><stop offset="1" stop-color="#c3d8ff"/>
+  </linearGradient>
+  <linearGradient id="glare" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#fff" stop-opacity=".13"/><stop offset="1" stop-color="#fff" stop-opacity=".02"/>
+  </linearGradient>
+  <linearGradient id="note" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#ffe27a"/><stop offset="1" stop-color="#ffcf47"/>
+  </linearGradient>
+  <linearGradient id="aluRim" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".5" stop-color="#fff" stop-opacity=".35"/><stop offset="1" stop-color="#fff" stop-opacity=".6"/>
+  </linearGradient>
+  <filter id="lidShadow" x="-.2" y="-.2" width="1.4" height="1.5"><feDropShadow dx="0" dy="10" stdDeviation="16" flood-color="#000" flood-opacity="0.5"/></filter>
+  <filter id="glowBig" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="22"/></filter>
+  <filter id="glowSmall" x="-.5" y="-.5" width="2" height="2">
+    <feGaussianBlur in="SourceAlpha" stdDeviation="6" result="b"/>
+    <feFlood flood-color="#9cc0ff" flood-opacity=".9"/><feComposite in2="b" operator="in" result="g"/>
+    <feMerge><feMergeNode in="g"/><feMergeNode in="SourceGraphic"/></feMerge>
+  </filter>
+  <filter id="blurL" x="-.5" y="-2" width="2" height="5"><feGaussianBlur stdDeviation="22"/></filter>
+  <filter id="blurS" x="-.5" y="-2" width="2" height="5"><feGaussianBlur stdDeviation="7"/></filter>
+  <filter id="stickShadow" x="-.5" y="-.5" width="2" height="2"><feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#000" flood-opacity=".28"/></filter>
+  <clipPath id="scrClip"><rect x="248" y="258" width="528" height="350" rx="10"/></clipPath>
+</defs>
+<path d="M230.4,0 H793.6 C920.3199999999999,0 1024,103.68 1024,230.4 V793.6 C1024,920.3199999999999 920.3199999999999,1024 793.6,1024 H230.4 C103.68,1024 0,920.3199999999999 0,793.6 V230.4 C0,103.68 103.68,0 230.4,0 Z" fill="url(#tile)"/><path d="M230.4,0 H793.6 C920.3199999999999,0 1024,103.68 1024,230.4 V793.6 C1024,920.3199999999999 920.3199999999999,1024 793.6,1024 H230.4 C103.68,1024 0,920.3199999999999 0,793.6 V230.4 C0,103.68 103.68,0 230.4,0 Z" fill="url(#tileGlow)"/><path d="M231.5,2 H792.5 C918.725,2 1022,105.275 1022,231.5 V792.5 C1022,918.725 918.725,1022 792.5,1022 H231.5 C105.275,1022 2,918.725 2,792.5 V231.5 C2,105.275 105.275,2 231.5,2 Z" fill="none" stroke="url(#tileRim)" stroke-width="4"/>
+<g transform="translate(512,520) scale(1.05) translate(-512,-517.0)">
+  <!-- тень под ноутбуком -->
+  <ellipse cx="512" cy="806" rx="400" ry="34" fill="#000" opacity="0.42" filter="url(#blurL)"/>
+  <ellipse cx="512" cy="794" rx="360" ry="14" fill="#000" opacity="0.45" filter="url(#blurS)"/>
+
+  <!-- корпус: верх -->
+  <polygon points="238,648 786,648 878,772 146,772" fill="url(#deckTop)" stroke="#6b707a" stroke-width="2" stroke-linejoin="round"/>
+  <!-- подсветка клавиатуры экраном -->
+  <polygon points="238,648 786,648 878,772 146,772" fill="url(#spill)"/>
+  <!-- углубление под клавиатуру -->
+  <polygon points="264.8,657.3 759.2,657.3 798.5,717.4 225.5,717.4" fill="#000" opacity=".10" stroke="#000" stroke-opacity=".08" stroke-width="2" stroke-linejoin="round"/>
+  <g fill="url(#key)" stroke="#000" stroke-opacity=".35" stroke-width="1.2" stroke-linejoin="round">
+<polygon points="275.0,660.4 304.6,660.4 298.5,671.6 268.1,671.6"/>
+<polygon points="312.0,660.4 341.6,660.4 336.7,671.6 306.2,671.6"/>
+<polygon points="349.1,660.4 378.7,660.4 374.8,671.6 344.3,671.6"/>
+<polygon points="386.1,660.4 415.7,660.4 412.9,671.6 382.4,671.6"/>
+<polygon points="423.1,660.4 452.7,660.4 451.0,671.6 420.5,671.6"/>
+<polygon points="460.2,660.4 489.8,660.4 489.1,671.6 458.6,671.6"/>
+<polygon points="497.2,660.4 526.8,660.4 527.2,671.6 496.8,671.6"/>
+<polygon points="534.2,660.4 563.8,660.4 565.4,671.6 534.9,671.6"/>
+<polygon points="571.3,660.4 600.9,660.4 603.5,671.6 573.0,671.6"/>
+<polygon points="608.3,660.4 637.9,660.4 641.6,671.6 611.1,671.6"/>
+<polygon points="645.3,660.4 674.9,660.4 679.7,671.6 649.2,671.6"/>
+<polygon points="682.4,660.4 712.0,660.4 717.8,671.6 687.3,671.6"/>
+<polygon points="719.4,660.4 749.0,660.4 755.9,671.6 725.5,671.6"/>
+<polygon points="266.1,674.7 296.9,674.7 290.8,685.8 259.2,685.8"/>
+<polygon points="304.5,674.7 335.3,674.7 330.3,685.8 298.7,685.8"/>
+<polygon points="343.0,674.7 373.7,674.7 369.8,685.8 338.2,685.8"/>
+<polygon points="381.4,674.7 412.1,674.7 409.3,685.8 377.7,685.8"/>
+<polygon points="419.8,674.7 450.5,674.7 448.8,685.8 417.2,685.8"/>
+<polygon points="458.2,674.7 488.9,674.7 488.3,685.8 456.7,685.8"/>
+<polygon points="496.6,674.7 527.4,674.7 527.8,685.8 496.2,685.8"/>
+<polygon points="535.1,674.7 565.8,674.7 567.3,685.8 535.7,685.8"/>
+<polygon points="573.5,674.7 604.2,674.7 606.8,685.8 575.2,685.8"/>
+<polygon points="611.9,674.7 642.6,674.7 646.3,685.8 614.7,685.8"/>
+<polygon points="650.3,674.7 681.0,674.7 685.8,685.8 654.2,685.8"/>
+<polygon points="688.7,674.7 719.5,674.7 725.3,685.8 693.7,685.8"/>
+<polygon points="727.1,674.7 757.9,674.7 764.8,685.8 733.2,685.8"/>
+<polygon points="257.3,688.9 289.1,688.9 283.1,700.1 250.3,700.1"/>
+<polygon points="297.1,688.9 328.9,688.9 323.9,700.1 291.2,700.1"/>
+<polygon points="336.9,688.9 368.7,688.9 364.8,700.1 332.1,700.1"/>
+<polygon points="376.7,688.9 408.5,688.9 405.7,700.1 373.0,700.1"/>
+<polygon points="416.5,688.9 448.3,688.9 446.6,700.1 413.9,700.1"/>
+<polygon points="456.3,688.9 488.1,688.9 487.5,700.1 454.8,700.1"/>
+<polygon points="496.1,688.9 527.9,688.9 528.4,700.1 495.6,700.1"/>
+<polygon points="535.9,688.9 567.7,688.9 569.2,700.1 536.5,700.1"/>
+<polygon points="575.7,688.9 607.5,688.9 610.1,700.1 577.4,700.1"/>
+<polygon points="615.5,688.9 647.3,688.9 651.0,700.1 618.3,700.1"/>
+<polygon points="655.3,688.9 687.1,688.9 691.9,700.1 659.2,700.1"/>
+<polygon points="695.1,688.9 726.9,688.9 732.8,700.1 700.1,700.1"/>
+<polygon points="734.9,688.9 766.7,688.9 773.7,700.1 740.9,700.1"/>
+<polygon points="248.4,703.2 289.6,703.2 283.8,714.3 241.5,714.3"/>
+<polygon points="297.8,703.2 339.0,703.2 334.5,714.3 292.2,714.3"/>
+<polygon points="347.3,703.2 388.4,703.2 385.2,714.3 342.9,714.3"/>
+<polygon points="396.7,703.2 627.3,703.2 630.3,714.3 393.7,714.3"/>
+<polygon points="635.6,703.2 676.7,703.2 681.1,714.3 638.8,714.3"/>
+<polygon points="685.0,703.2 726.2,703.2 731.8,714.3 689.5,714.3"/>
+<polygon points="734.4,703.2 775.6,703.2 782.5,714.3 740.2,714.3"/>
+  </g>
+  <!-- тачпад -->
+  <polygon points="415.7,726.1 608.3,726.1 616.3,763.3 407.7,763.3" fill="url(#pad)" stroke="#9ea3ad" stroke-opacity=".55" stroke-width="2" stroke-linejoin="round"/>
+  <!-- радужная наклейка -->
+  <g transform="translate(762.3,747.2)">
+    <rect x="-24" y="-8" width="48" height="15" rx="4" fill="#fff" opacity=".9"/>
+    <rect x="-20" y="-5" width="10" height="9" rx="2" fill="#ff5c7a"/><rect x="-10" y="-5" width="10" height="9" fill="#ffb020"/>
+    <rect x="0" y="-5" width="10" height="9" fill="#34c759"/><rect x="10" y="-5" width="10" height="9" rx="2" fill="#2f6bff"/>
+  </g>
+  <!-- передний торец с выемкой -->
+  <path d="M144,772 L880,772 L872,792 Q868,796 856,796 L168,796 Q156,796 152,792 Z" fill="url(#lip)"/>
+  <path d="M452,773 L572,773 Q568,783 556,783 L468,783 Q456,783 452,773 Z" fill="#000" opacity=".16"/>
+  <line x1="150" y1="773" x2="874" y2="773" stroke="#fff" stroke-opacity=".85" stroke-width="2"/>
+
+  <!-- шарнир -->
+  <rect x="266" y="632" width="492" height="18" rx="9" fill="url(#hinge)"/>
+
+  <!-- крышка: алюминиевая рамка, чёрная окантовка, экран -->
+  <rect x="226" y="236" width="572" height="402" rx="30" fill="url(#alu)" filter="url(#lidShadow)"/>
+  <rect x="226.75" y="236.75" width="570.5" height="400.5" rx="29.25" fill="none" stroke="#5d626c" stroke-width="1.5"/>
+  <rect x="228.5" y="238.5" width="567" height="397" rx="27.5" fill="none" stroke="url(#aluRim)" stroke-width="2"/>
+  <rect x="235" y="245" width="554" height="384" rx="22" fill="#0b0c10"/>
+  <circle cx="512.0" cy="251" r="3.2" fill="#2a2d36"/><circle cx="511.2" cy="250.2" r="1" fill="#6f7a96"/>
+  <rect x="248" y="258" width="528" height="350" rx="10" fill="url(#screen)"/>
+  <g clip-path="url(#scrClip)">
+    <rect x="248" y="258" width="528" height="350" fill="url(#bloom)"/>
+    <!-- лицо -->
+    <g filter="url(#glowBig)" opacity=".85">
+      <rect x="397.0" y="343.0" width="66" height="124" rx="33.0" fill="#8fb8ff"/>
+      <rect x="561.0" y="343.0" width="66" height="124" rx="33.0" fill="#8fb8ff"/>
+    </g>
+    <g filter="url(#glowSmall)">
+      <rect x="397.0" y="343.0" width="66" height="124" rx="33.0" fill="url(#eye)"/>
+      <rect x="561.0" y="343.0" width="66" height="124" rx="33.0" fill="url(#eye)"/>
+      <path d="M462.0,503.0 Q512.0,547.0 562.0,503.0" fill="none" stroke="#eaf1ff" stroke-width="17" stroke-linecap="round"/>
+    </g>
+    <!-- блики в глазах -->
+    <ellipse cx="418.0" cy="365.0" rx="9" ry="16" fill="#fff" opacity=".95"/>
+    <ellipse cx="582.0" cy="365.0" rx="9" ry="16" fill="#fff" opacity=".95"/>
+    <!-- румянец -->
+    <ellipse cx="362.0" cy="489.0" rx="30" ry="12" fill="#ff7ab0" opacity=".28" filter="url(#blurS)"/>
+    <ellipse cx="662.0" cy="489.0" rx="30" ry="12" fill="#ff7ab0" opacity=".28" filter="url(#blurS)"/>
+    <!-- отражение на стекле -->
+    <polygon points="228,258 498,258 308,608 228,608" fill="url(#glare)"/>
+  </g>
+  <rect x="248.5" y="258.5" width="527" height="349" rx="10" fill="none" stroke="#fff" stroke-opacity=".06" stroke-width="1.5"/>
+
+  <!-- жёлтый стикер на углу крышки -->
+  <g transform="translate(784,244) rotate(8)" filter="url(#stickShadow)">
+    <path d="M-34,-30 H30 V18 L18,30 H-34 Z" fill="url(#note)"/>
+    <path d="M30,18 L18,30 L18,22 Q18,18 22,18 Z" fill="#e7b43a"/>
+    <rect x="-24" y="-16" width="40" height="5" rx="2.5" fill="#d49b22" opacity=".55"/>
+    <rect x="-24" y="-4" width="30" height="5" rx="2.5" fill="#d49b22" opacity=".55"/>
+    <rect x="-24" y="8" width="20" height="5" rx="2.5" fill="#d49b22" opacity=".55"/>
+  </g>
+</g>
+</svg>

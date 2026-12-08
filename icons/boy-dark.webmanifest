@@ -1,0 +1,43 @@
+{
+  "id": "./",
+  "name": "Personal Computer",
+  "short_name": "Personal Computer",
+  "description": "Ламповый пиксельный компьютер-помощник с настоящим Linux внутри",
+  "lang": "ru",
+  "start_url": "../",
+  "scope": "../",
+  "display": "standalone",
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
+  "orientation": "any",
+  "background_color": "#0f1c33",
+  "theme_color": "#182a4a",
+  "icons": [
+    {
+      "src": "boy-dark-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "boy-dark-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "boy-dark-mask-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "boy-dark-mask-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

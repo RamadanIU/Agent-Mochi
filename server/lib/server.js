@@ -139,7 +139,14 @@ const STATIC = {
   '/srv/pdf-reader.mjs': [path.join('server', 'public', 'pdf-reader.mjs'), 'text/javascript; charset=utf-8'],
   '/srv/pdf-reader.css': [path.join('server', 'public', 'pdf-reader.css'), 'text/css; charset=utf-8'],
 };
-for (const f of ['icon-192.png', 'icon-512.png', 'maskable-192.png', 'maskable-512.png', 'apple-touch-icon.png']) STATIC['/icons/' + f] = [path.join('icons', f), 'image/png'];
+/* значки и манифесты приложения — свои у каждой темы и оформления (icons/<тема>[-dark].webmanifest и <вариант>-<размер>.png,
+   их собирает icons/src/make.py); какие взять, решает страница. Отдаём только то, что лежит прямо в icons/ */
+try {
+  for (const f of fs.readdirSync(path.join(CFG.web, 'icons'))) {
+    if (/^[a-z0-9-]+\.png$/.test(f)) STATIC['/icons/' + f] = [path.join('icons', f), 'image/png'];
+    else if (/^[a-z0-9-]+\.webmanifest$/.test(f)) STATIC['/icons/' + f] = [path.join('icons', f), 'application/manifest+json'];
+  }
+} catch {}
 /* читалка PDF в проводнике: pdf.js со своим воркером, таблицами кодировок (cmaps) и стандартными шрифтами.
    Отдаём только файлы, что лежат в server/public/pdfjs, — список составляется при запуске */
 const PDFJS_TYPES = { mjs: 'text/javascript; charset=utf-8', bcmap: 'application/octet-stream', pfb: 'application/octet-stream', ttf: 'font/ttf' };
@@ -162,7 +169,7 @@ async function serveStatic(req, res, p) {
     statCache.set(p, c);
   }
   /* значки, таблицы кодировок и шрифты для PDF не меняются — их можно держать в кэше; код — сверяем по etag */
-  const long = p.startsWith('/icons/') || (p.startsWith('/srv/pdfjs/') && !p.endsWith('.mjs'));
+  const long = (p.startsWith('/icons/') && p.endsWith('.png')) || (p.startsWith('/srv/pdfjs/') && !p.endsWith('.mjs'));
   sendBuf(req, res, c, { 'content-type': type, 'cache-control': long ? 'public, max-age=86400' : 'no-cache', ...(p === '/sw.js' ? { 'service-worker-allowed': '/' } : {}) });
 }
 function sendBuf(req, res, c, h) {
