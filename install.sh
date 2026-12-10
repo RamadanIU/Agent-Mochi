@@ -191,7 +191,7 @@ legacy_units_off() {
 if [ "$MODE" = uninstall ]; then
   say "Удаляю Personal Computer…"
   if [ "$INIT" = systemd ]; then UPD="personalcomputer-update.path personalcomputer-access.path"; else UPD="personalcomputer-updater"; fi
-  for s in $UPD personalcomputer personalcomputer-term personalcomputer-runner personalcomputer-caddy; do svc stop "$s" >/dev/null 2>&1 || true; svc disable "$s"; done
+  for s in $UPD personalcomputer personalcomputer-term personalcomputer-runner personalcomputer-caddy personalcomputer-ocserve; do svc stop "$s" >/dev/null 2>&1 || true; svc disable "$s"; done
   rm -rf /etc/systemd/system/personalcomputer-runner.service.d /etc/systemd/system/personalcomputer-term.service.d
   rm -f /etc/systemd/system/personalcomputer*.service /etc/systemd/system/personalcomputer*.path /etc/init.d/personalcomputer /etc/init.d/personalcomputer-term /etc/init.d/personalcomputer-runner /etc/init.d/personalcomputer-caddy /etc/init.d/personalcomputer-updater
   [ "$INIT" = systemd ] && systemctl daemon-reload
@@ -355,6 +355,29 @@ else
   else
     warn "Не получилось распаковать Xray: нужен unzip (поставь его и запусти обновление ещё раз)"
   fi
+fi
+
+# ---------- клиент OpenCode: бесплатные модели провайдера OpenCode ----------
+# OpenCode пускает к бесплатным моделям только свой клиент, поэтому их задачу выполняет он: сервер запускает его на время
+# задачи и сразу закрывает — службы нет, в простое память не занята. Необязательный: не скачался — платные модели Zen
+# и подписка Go работают и так, клиент встанет при следующем обновлении. Новая версия OpenCode — ставим её.
+oc_ver() { "$1" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1; }
+OC_WANT=$(curl -fsSL --max-time 15 https://opencode.ai/update/api/latest/cli/npm 2>/dev/null | grep -oE '"version" *: *"[0-9]+\.[0-9]+\.[0-9]+"' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1) || true
+OC_HAVE=$( [ -x "$PREFIX/bin/opencode" ] && oc_ver "$PREFIX/bin/opencode" ) || true
+if [ -n "$OC_HAVE" ] && { [ -z "$OC_WANT" ] || [ "$OC_HAVE" = "$OC_WANT" ]; }; then ok "OpenCode $OC_HAVE уже стоит"
+else
+  say "Скачиваю клиент OpenCode${OC_WANT:+ $OC_WANT} (бесплатные модели OpenCode, ~270 МБ)…"
+  # официальный установщик сам выбирает сборку под систему (x64/arm64, musl, baseline) и кладёт её в $HOME/.opencode/bin
+  mkdir -p "$TMP/oc"
+  if curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --retry-delay 2 --connect-timeout 20 -o "$TMP/oc/install" https://opencode.ai/v2/install \
+     && HOME="$TMP/oc" XDG_CONFIG_HOME="$TMP/oc/.config" bash "$TMP/oc/install" --no-modify-path ${OC_WANT:+--version "$OC_WANT"} >"$TMP/oc/log" 2>&1 \
+     && [ -s "$TMP/oc/.opencode/bin/opencode" ]; then
+    install -m 0755 "$TMP/oc/.opencode/bin/opencode" "$PREFIX/bin/opencode"
+    ok "OpenCode $(oc_ver "$PREFIX/bin/opencode")"
+  else
+    warn "Клиент OpenCode не скачался — бесплатные модели OpenCode заработают после следующего обновления (платные Zen и Go работают и так)"
+  fi
+  rm -rf "$TMP/oc"
 fi
 
 # ---------- адрес и HTTPS ----------
@@ -553,6 +576,7 @@ PERSONALCOMPUTER_RUNNER_SOCK=/run/personalcomputer-runner/runner.sock
 PERSONALCOMPUTER_TTYD_SOCK=/run/personalcomputer-term/ttyd.sock
 PERSONALCOMPUTER_TTYD_BIN=$PREFIX/bin/ttyd
 PERSONALCOMPUTER_XRAY=$PREFIX/bin/xray
+PERSONALCOMPUTER_OPENCODE=$PREFIX/bin/opencode
 PERSONALCOMPUTER_UPDATE_DIR=$STATE/update
 PERSONALCOMPUTER_ACCESS_CTL=1
 EOF
@@ -821,12 +845,13 @@ EOF
   orc personalcomputer-updater root:root "Personal Computer — обновление и доступ агента по кнопкам в настройках" "" "$STATE" "HOME=/root" "$APP/bin/personalcomputer-update watch"
 fi
 
-# ---------- OpenCode serve (C): настоящий клиент OpenCode для бесплатных моделей ----------
-# Ставим при каждой установке/обновлении: служба нужна, чтобы провайдер OpenCode работал так же, как сам OpenCode.
-# Уже стоит — скрипт ничего не перекачивает, только поднимает службу с тем же паролем.
-if [ "$INIT" = systemd ] && [ -x "$APP/bin/personalcomputer-ocserve" ]; then
-  bash "$APP/bin/personalcomputer-ocserve" install >/dev/null 2>&1 || echo "  ! OpenCode serve не установился — провайдер OpenCode будет работать без режима настоящего клиента" >&2
+# ---------- прежняя служба OpenCode serve: больше не нужна (клиент запускается на время задачи) ----------
+if [ -f /etc/systemd/system/personalcomputer-ocserve.service ]; then
+  systemctl disable --now personalcomputer-ocserve.service >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/personalcomputer-ocserve.service; systemctl daemon-reload
+  ok "Служба OpenCode serve убрана — память больше не занята"
 fi
+rm -rf "$STATE/oc-serve"
 
 # ---------- команда personalcomputer ----------
 cat > /usr/local/bin/personalcomputer <<EOF
