@@ -301,21 +301,32 @@ export async function curlProxy(url, kind) {
 
 /* ---------- команды агента и терминал: переменные окружения ---------- */
 const NO_PROXY = 'localhost,127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16,100.64.0.0/10,.local,.localhost,.internal';
+/* адрес прокси для переменных HTTP(S)_PROXY: прямой — как есть, через Xray — его локальный http-вход */
+function envUrl() {
+  if (rt.mode === 'direct' && rt.px) {
+    const px = rt.px, auth = px.user || px.pass ? encodeURIComponent(px.user || '') + ':' + encodeURIComponent(px.pass || '') + '@' : '';
+    return (px.type === 'socks' ? 'socks5h' : px.tls ? 'https' : 'http') + '://' + auth + (L.isIPv6(px.host) ? '[' + px.host + ']' : px.host) + ':' + px.port;
+  }
+  /* и пока Xray (пере)запускается: команды подождут прокси, а не уйдут напрямую */
+  const lc = D().local;
+  return lc?.port ? 'http://' + encodeURIComponent(lc.user) + ':' + encodeURIComponent(lc.pass) + '@127.0.0.1:' + lc.port : '';
+}
+const envOf = url => {
+  const no = [NO_PROXY, ...bypassList().map(b => /^[\d./]+$/.test(b) ? b : '.' + b)].join(',');
+  return { HTTP_PROXY: url, HTTPS_PROXY: url, http_proxy: url, https_proxy: url, NO_PROXY: no, no_proxy: no };
+};
 export function agentEnv() {
   const v = D();
   if (!v.on || !v.use.agent || !activeServer()) return {};
-  let url;
-  if (rt.mode === 'direct' && rt.px) {
-    const px = rt.px, auth = px.user || px.pass ? encodeURIComponent(px.user || '') + ':' + encodeURIComponent(px.pass || '') + '@' : '';
-    url = (px.type === 'socks' ? 'socks5h' : px.tls ? 'https' : 'http') + '://' + auth + (L.isIPv6(px.host) ? '[' + px.host + ']' : px.host) + ':' + px.port;
-  } else {
-    /* и пока Xray (пере)запускается: команды подождут прокси, а не уйдут напрямую */
-    const lc = v.local;
-    if (!lc?.port) return {};
-    url = 'http://' + encodeURIComponent(lc.user) + ':' + encodeURIComponent(lc.pass) + '@127.0.0.1:' + lc.port;
-  }
-  const no = [NO_PROXY, ...bypassList().map(b => /^[\d./]+$/.test(b) ? b : '.' + b)].join(',');
-  return { HTTP_PROXY: url, HTTPS_PROXY: url, http_proxy: url, https_proxy: url, NO_PROXY: no, no_proxy: no };
+  const url = envUrl();
+  return url ? envOf(url) : {};
+}
+/* программа, которая сама ходит к модели (клиент OpenCode): переменные прокси по маршруту «модели», а не «команды
+   агента»; null — напрямую. Прокси для моделей включён, но не работает — ошибка, как у обычного запроса к модели */
+export async function modelEnv(url) {
+  if (!(await via(url, 'model'))) return null;
+  const u = envUrl();
+  return u ? envOf(u) : null;
 }
 let envSent = null;
 function pushEnv() {
