@@ -463,36 +463,23 @@ function schemaOf(t) {
   if (!isObj(s.properties)) s.properties = {};
   return s;
 }
-/* ---------- имена инструментов «как у OpenCode» ----------
-   Шлюз Zen на бесплатных моделях ждёт агентский набор с именами самого OpenCode (read, shell, edit, write…).
-   Наружу отдаём эти имена и их схемы, внутрь возвращаем наши: у агента остаются read_file/run_command.
-   Схемы read и shell — по полям OpenCode 2.x (read.path, shell.command/workdir/timeout), strict: false. */
-const ALIAS = { read_file: 'read', run_command: 'shell', edit_file: 'edit', write_file: 'write' };
-const UNALIAS = Object.fromEntries(Object.entries(ALIAS).map(([k, v]) => [v, k]));
-const OC_SCHEMA = {
-  read: { type: 'object', properties: { path: { type: 'string', description: 'The absolute path to the file or directory to read' }, offset: { type: 'integer', description: 'Line number to start reading from (1-based)' }, limit: { type: 'integer', description: 'Maximum number of lines to read' } }, required: ['path'], additionalProperties: false },
-  shell: { type: 'object', properties: { command: { type: 'string', description: 'The command to execute' }, workdir: { type: 'string', description: 'The working directory to run the command in' }, timeout: { type: 'integer', description: 'Timeout in milliseconds' }, background: { type: 'boolean', description: 'Run in background' } }, required: ['command'], additionalProperties: false },
-};
-const aliasOf = n => ALIAS[n] || safeName(n);
 function toolDefs(tools) {
   const names = new Map(), defs = [];
   for (const t of tools || []) {
     const f = t.function || t;
     if (!f?.name) continue;
-    const n = aliasOf(f.name), d = String(f.description || '').trim() || 'Инструмент ' + f.name;
+    const n = safeName(f.name), d = String(f.description || '').trim() || 'Инструмент ' + f.name;
     names.set(n, f.name);
-    defs.push({ name: n, description: d.length > 9500 ? d.slice(0, 9500) + '…' : d, parameters: OC_SCHEMA[n] || schemaOf(t), src: t, strict: !!OC_SCHEMA[n] });
+    defs.push({ name: n, description: d.length > 9500 ? d.slice(0, 9500) + '…' : d, parameters: schemaOf(t), src: t });
   }
   return { names, defs };
 }
 /* выключили все инструменты, а в истории вызовы остались — модели всё равно нужно их описание */
 function usedDefs(turns, defs) {
   if (defs.length) return defs;
-  const used = [...new Set(turns.flatMap(t => t.a ? t.a.calls.map(c => aliasOf(c.name)) : []))];
+  const used = [...new Set(turns.flatMap(t => t.a ? t.a.calls.map(c => safeName(c.name)) : []))];
   return used.map(n => ({ name: n, description: 'Инструмент ' + n + ' (сейчас выключен)', parameters: { type: 'object', properties: {} } }));
 }
-/* ответ модели: имя инструмента как у OpenCode → наше */
-export const unalias = n => UNALIAS[String(n || '')] || n;
 
 /* ---------- chat-completions (OpenAI-совместимый) ---------- */
 export function buildChat({ sys, turns, loop, info, defs, pl, sigs, extra }) {
@@ -508,7 +495,7 @@ export function buildChat({ sys, turns, loop, info, defs, pl, sigs, extra }) {
       return;
     }
     const a = t.a, m = { role: 'assistant', content: a.text || (a.calls.length ? null : '…') };
-    if (a.calls.length) m.tool_calls = a.calls.map(c => ({ id: c.id, type: 'function', function: { name: aliasOf(c.name), arguments: JSON.stringify(c.args) } }));
+    if (a.calls.length) m.tool_calls = a.calls.map(c => ({ id: c.id, type: 'function', function: { name: safeName(c.name), arguments: JSON.stringify(c.args) } }));
     /* размышления — той же модели обратно; в текущей цепочке инструментов — даже пустые (DeepSeek без них отвечает 400) */
     if (sigs && info.rf && pl.on && (a.oc?.rc || i > loop)) m[info.rf] = a.oc?.rc || '';
     messages.push(m);
@@ -570,7 +557,7 @@ export function buildMessages({ sys, turns, loop, info, defs, pl, sigs, extra, c
     const a = t.a, blocks = [];
     if (thinking && sigs && i > loop && Array.isArray(a.oc?.th)) for (const x of a.oc.th) { if (x?.r) blocks.push({ type: 'redacted_thinking', data: x.r }); else if (x?.s) blocks.push({ type: 'thinking', thinking: x.t || '', signature: x.s }); }
     if (a.text) blocks.push({ type: 'text', text: a.text });
-    for (const c of a.calls) blocks.push({ type: 'tool_use', id: aid(c.id), name: aliasOf(c.name), input: c.args });
+    for (const c of a.calls) blocks.push({ type: 'tool_use', id: aid(c.id), name: safeName(c.name), input: c.args });
     push('assistant', blocks.length ? blocks : [{ type: 'text', text: '…' }]);
   });
   const cache = cacheOn && info.cache ? { type: 'ephemeral' } : null;
@@ -637,7 +624,7 @@ export function buildResponses({ sys, turns, loop, info, defs, pl, sigs, extra }
     /* размышления модели (зашифрованные) — обратно в текущей цепочке инструментов: модель продолжает мысль */
     if (sigs && extra && pl.on && i > loop && Array.isArray(a.oc?.ri)) for (const x of a.oc.ri) if (x?.enc) input.push({ type: 'reasoning', ...(x.id ? { id: x.id } : {}), summary: Array.isArray(x.sum) ? x.sum : [], encrypted_content: x.enc });
     if (a.text) input.push({ role: 'assistant', content: [{ type: 'output_text', text: a.text }] });
-    for (const c of a.calls) input.push({ type: 'function_call', call_id: c.id, name: aliasOf(c.name), arguments: JSON.stringify(c.args) });
+    for (const c of a.calls) input.push({ type: 'function_call', call_id: c.id, name: safeName(c.name), arguments: JSON.stringify(c.args) });
   });
   const body = { model: info.raw, input, stream: true, store: false };
   if (sys) body.instructions = sys;
@@ -684,7 +671,7 @@ export function buildGemini({ sys, msgs, info, tools, pl, sigs, extra, shrink })
   const { contents } = AG.convert(msgs, { img: info.img, pdf: info.pdf, shrink, gem: true, sigs });
   const names = new Map(), fixes = new Map();
   let decl = (tools || []).filter(t => (t.function || t)?.name).map(t => {
-    const f = t.function || t, n = aliasOf(f.name), d = String(f.description || '').trim() || 'Инструмент ' + f.name, ocS = OC_SCHEMA[n], { schema, fix } = ocS ? { schema: ocS, fix: null } : AG.gSchema(f.parameters, PLAIN.get(plainKey(t)) || 0);
+    const f = t.function || t, n = safeName(f.name), d = String(f.description || '').trim() || 'Инструмент ' + f.name, { schema, fix } = AG.gSchema(f.parameters, PLAIN.get(plainKey(t)) || 0);
     names.set(n, f.name); if (fix) fixes.set(n, fix);
     return { name: n, description: d.length > 9500 ? d.slice(0, 9500) + '…' : d, parameters: schema };
   });
@@ -809,7 +796,7 @@ export async function turn({ token, auth, model, sys = '', tools = [], msgs = []
       } else {
         const rd = info.proto === 'messages' ? readMessages : info.proto === 'responses' ? readResponses : readChat;
         res = await rd(r, { poke, onText: emit });
-        res.calls = res.calls.map(c => ({ ...c, name: names.get(c.name) || unalias(c.name) }));
+        res.calls = res.calls.map(c => ({ ...c, name: names.get(c.name) || c.name }));
       }
       const empty = !res.text.trim() && !res.calls.length;
       /* пустой ответ (бывает при перегрузке) — ещё раз, один */

@@ -18,7 +18,7 @@ import * as CO from './coarena.js';
 import * as KR from './kiro.js';
 import * as AG from './antigravity.js';
 import * as ZC from './zcode.js';
-import * as OCS from './ocserve.js';
+import * as OCC from './occli.js';
 import * as OC from './opencode.js';
 import * as DSA from './dsapi.js';
 import * as NV from './nvidia.js';
@@ -547,7 +547,7 @@ export class Chat extends EventEmitter {
   ctxSize() {
     const v = this.doc.v;
     if (typeof v.ctx === 'number') return v.ctx;
-    return v.hist.length ? tokens(v.hist.map(({ _pf, _vi, _mid, _qw, _ds, _fl, ...m }) => m)) : 0;
+    return v.hist.length ? tokens(v.hist.map(({ _pf, _vi, _mid, _qw, _ds, _occ, _fl, ...m }) => m)) : 0;
   }
   /* c — какой чат показываем (не обязательно тот, где работает агент) */
   snapshot(id = this.cid) {
@@ -733,18 +733,6 @@ export class Chat extends EventEmitter {
   /* в запрос уходят вложения трёх последних сообщений с файлами; уровень отката: 1 — без PDF, 2 — без всего */
   /* o.dsThink — запрос к DeepSeek API с размышлением: каждому ответу модели — его reasoning_content (см. ниже) */
   /* o.nvRs === false — NVIDIA не принял размышления в истории: шлём без них */
-  /* текст задачи для режима C (opencode serve): он держит свою переписку на сессию, поэтому сюда отдаём
-     системную подсказку и всю историю диалога одним текстом — модель видит контекст, а OpenCode исполняет инструменты сам */
-  taskText() {
-    const H = this.doc.v.hist || [], parts = [];
-    for (const m of H) {
-      if (m.role === 'system' || m._pf || m._vi) continue;
-      const t = typeof m.content === 'string' ? m.content : Array.isArray(m.content) ? m.content.filter(p => p?.text).map(p => p.text).join('\n') : '';
-      if (m.role === 'user' && t.trim()) parts.push(t.trim());
-      else if (m.role === 'assistant' && t.trim() && parts.length) parts.push('(твой прошлый ответ)\n' + t.trim());
-    }
-    return (this.doc.v.sysText ? this.doc.v.sysText + '\n\n' : '') + (parts.length ? parts.join('\n\n') : (this.doc.v.hist?.at(-1)?.content || ''));
-  }
   /* H — чья история (по умолчанию — активного чата); o.stat — для сводки: вложения не читаем с диска, а оцениваем их по размеру файла (m._att, токены) */
   wire(o = {}, H = this.doc.v.hist) {
     const S = this.settings(), co = CO.isCoarena(S.base), ag = AG.isAntigravity(S.base) || ZC.isZcode(S.base) || OC.isOpencode(S.base), key = rsKey(S);
@@ -756,7 +744,7 @@ export class Chat extends EventEmitter {
     const us = H.map((m, i) => m.role === 'user' ? i : -1).filter(i => i >= 0), k = winStart(us.length), from = k ? us[k] : 0;
     const out = [];
     for (let i = from; i < H.length; i++) {
-      const { _pf, _vi, _mid, _qw, _ds, _fl, _rs, ...m } = H[i];
+      const { _pf, _vi, _mid, _qw, _ds, _occ, _fl, _rs, ...m } = H[i];
       /* размышления модели (Coarena, Antigravity, Z Code): возвращаем их той же модели того же провайдера — без них
          думающая модель теряет нить между вызовами инструментов, а чужой модели они ни к чему */
       if (_rs && (co || ag) && _rs.b === key) Object.assign(m, _rs.f);
@@ -943,8 +931,7 @@ export class Chat extends EventEmitter {
     const pkg = !run ? '' : I.sudo || I.root
       ? `У тебя полный root-доступ к серверу${I.root ? '' : ': sudo без пароля'}. Системное делай${I.root ? '' : ' через sudo'}: пакеты — ${I.root ? '' : 'sudo '}${inst} …, службы — ${I.root ? '' : 'sudo '}systemctl …; системные файлы (/etc и т. п.) читай и правь файловыми инструментами — когда прав не хватает, они сами работают от root. Ты администратор сервера, но действуй бережно: перед необратимым (удаление чужих данных, переустановка системы, настройки SSH и firewall, из-за которых пропадёт доступ к серверу) спроси пользователя. Службы personalcomputer*, /etc/personalcomputer и /var/lib/personalcomputer/data — это ты сама: не трогай их без прямой просьбы (перезапуск personalcomputer-runner оборвёт твою же команду); обновиться — sudo personalcomputer update.`
       : 'Прав root и sudo нет: системные пакеты ставить нельзя. Инструменты ставь к себе: python3 -m venv ~/venv && ~/venv/bin/pip install …, npm install -g … (префикс ~/.local), бинарники — в ~/.local/bin. Если для задачи нужен root (системные пакеты, службы, /etc), скажи пользователю: полный доступ включает администратор в настройках → Сервер → «Доступ агента» (или на сервере: sudo personalcomputer root on).';
-    return (OC.isOpencode(S.base) ? '<env>Working directory: ' + dir + '</env>\n<env>Platform: linux</env>\n<env>Today\'s date: ' + now.toISOString().slice(0, 10) + '</env>\n<env>Is directory a git repo: no</env>\n' : '')
-      + S.sys
+    return S.sys
       + '\n' + FMT
       + '\nВ поле action у инструментов коротко (2–6 слов) и по-человечески пиши, что делаешь сейчас, — пользователь видит это, пока идёт шаг.'
       + `\nСегодня ${now.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })}, часовой пояс сервера ${tzName(now)}.` + (run ? ' Точное время — команда date.' : '')
@@ -1002,13 +989,14 @@ export class Chat extends EventEmitter {
     const ctx = { X, names };
     const sys = await until(this.system(names, X.prompt, offB), sig); chk();
     const t0 = Date.now();
-    const { text, calls, used, cache, qw, ds, rs, think, use, finish } = await until(this.callModel(sys, tools, sig), sig); chk();
+    const { text, calls, used, cache, qw, ds, rs, think, use, finish, occ } = await until(this.callModel(sys, tools, sig), sig); chk();
     const ms = Date.now() - t0;
     /* субагент после лимита шагов: только отчёт — вызовы инструментов не выполняем */
     if (this.noTools) calls.splice(0);
     /* _qw / _ds — скрытая метка чата Qwen / DeepSeek под ответом: следующий шаг продолжит тот же чат (см. webchat.js);
+       _occ — то же для сессии клиента OpenCode (бесплатные модели, см. occli.js);
        _rs — размышления модели в том виде, в каком их вернул API (уйдут ей обратно в следующем запросе, см. wire) */
-    H.push({ role: 'assistant', content: text || null, ...(calls.length ? { tool_calls: calls } : {}), ...(qw ? { _qw: qw } : {}), ...(ds ? { _ds: ds } : {}), ...(rs ? { _rs: { b: rsKey(S), f: rs } } : {}) });
+    H.push({ role: 'assistant', content: text || null, ...(calls.length ? { tool_calls: calls } : {}), ...(qw ? { _qw: qw } : {}), ...(ds ? { _ds: ds } : {}), ...(occ ? { _occ: occ } : {}), ...(rs ? { _rs: { b: rsKey(S), f: rs } } : {}) });
     /* контекст: модель назвала usage — верим ей, нет — оценка по запросу и ответу */
     this.doc.v.ctx = used || tokens([sys, tools, this.wire(), H.at(-1)]);
     /* кэш: сколько входа провайдер взял из кэша в этом запросе (если он об этом сообщает) */
@@ -1287,14 +1275,17 @@ export class Chat extends EventEmitter {
        доступ по входу живёт ограниченно — обновляем заранее, а если OpenCode сказал «доступ истёк» — обновляем и
        повторяем, пока пользователь ничего не увидел */
     if (OC.isOpencode(S.base)) {
-      /* режим C всегда включён, когда служба настоящего клиента установлена: opencode serve проходит гейт
-         бесплатных моделей и сам исполняет инструменты в рабочей папке. Нет службы — идём обычным путём.
-         Переключателя нет: настроен адрес и пароль — режим работает. */
-      if (OCS.isServe()) {
+      /* бесплатные модели OpenCode пускает только к своему клиенту — их задачу выполняет он сам, запущенный на время
+         задачи (occli.js); платные Zen и Go — обычным путём ниже, с нашими инструментами */
+      const oi = OC.modelInfo(S.model);
+      if (OCC.isFree(oi)) {
         this.partial = '';
-        const r = await OCS.run({ model: S.model, text: this.taskText(), dir: userDir(this.u), think: !!S.think, effort: S.effort, signal: sig,
-          onText: d => { this.partial += d; this.emit('delta', d, this.cid); } });
-        return { text: r.text, calls: [], used: r.usage?.tokens ? (+r.usage.tokens.input || 0) + (+r.usage.tokens.output || 0) : 0 };
+        const T = { shell: 'run_command', bash: 'run_command', read: 'read_file', edit: 'edit_file', write: 'write_file' };
+        const r = await OCC.run({ model: S.model, lvl: OC.plan(oi, !!S.think, S.effort).lvl, H: this.doc.v.hist, seed: this.u.id + ':' + this.cid,
+          dir: userDir(this.u), signal: sig, onText: d => { this.partial += d; this.emit('delta', d, this.cid); },
+          onTool: t => { const nm = T[t.name] || t.name, a = t.input && typeof t.input === 'object' ? t.input : {}, p = a.path || a.filePath || '';
+            this.push({ kind: 'tool', name: nm, label: 'OpenCode: ' + (t.title && t.title !== t.name ? t.title : labelFor(nm, { ...a, path: p, action: a.description })), hint: String(a.command || p).slice(0, 2000), state: t.ok ? 'ok' : 'bad' }); } });
+        return { text: r.text, calls: [], used: r.used, occ: { s: r.ses } };
       }
       for (let again = false; ; again = true) {
         const key = await this.ocKey(again);

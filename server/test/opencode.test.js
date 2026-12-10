@@ -183,36 +183,22 @@ test('разбор: адрес, ключ, сессия как у OpenCode, ка�
   assert.ok(gate.gate && !gate.retry, 'гейт — без повтора');
   assert.match(gate.human, /недоступны этому клиенту/);
 });
-test('отпечаток 2.x и псевдонимы инструментов: project id — sha1 пути, read/shell вместо read_file/run_command', () => {
+test('отпечаток 2.x: project id — sha1 пути; инструменты уходят под нашими именами', () => {
   /* project id стабилен для пути и в форме 40 hex (как project.id в OpenCode) */
   const a = O.projectId('/var/lib/personalcomputer/agent/u1'), b = O.projectId('/var/lib/personalcomputer/agent/u1');
   assert.match(a, /^[0-9a-f]{40}$/);
   assert.equal(a, b);
   assert.notEqual(a, O.projectId('/var/lib/personalcomputer/agent/u2'));
-  /* наружу — имена OpenCode со схемами OpenCode; внутрь — наши */
-  const tools = [
-    { type: 'function', function: { name: 'read_file', description: 'прочитать', parameters: { type: 'object', properties: { path: { type: 'string' } } } } },
-    { type: 'function', function: { name: 'run_command', description: 'команда', parameters: { type: 'object', properties: { command: { type: 'string' } } } } },
-  ];
   const msgs = [
     { role: 'user', content: 'проверь' },
     { role: 'assistant', content: 'Смотрю.', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'read_file', arguments: '{"path":"a.txt"}' } }] },
     { role: 'tool', tool_call_id: 'c1', content: 'текст' },
   ];
   const { turns, loop } = O.turnsOf(msgs);
-  const cl = O.toInfo(ZEN()[1]);
-  const defsOc = [{ name: 'read', description: 'прочитать', parameters: { type: 'object', properties: { path: { type: 'string' } } } },
-    { name: 'shell', description: 'команда', parameters: { type: 'object', properties: { command: { type: 'string' } } } }];
-  const { body } = O.buildMessages({ sys: 's', turns, loop, info: cl, defs: defsOc, pl: { on: false, lvl: '' }, sigs: true, extra: true });
-  const names = body.tools.map(t => t.name).sort();
-  assert.deepEqual(names, ['read', 'shell']);
-  assert.deepEqual(body.tools.find(t => t.name === 'read').input_schema.properties.path.type, 'string', 'схема read — как у OpenCode');
-  assert.ok(body.tools.find(t => t.name === 'shell').input_schema.properties.command);
-  assert.equal(body.messages.find(m => m.role === 'assistant').content.find(x => x.type === 'tool_use').name, 'read', 'история — тоже с именами OpenCode');
-  /* ответ модели с именем OpenCode возвращается агенту под нашим именем */
-  assert.equal(O.unalias('read'), 'read_file');
-  assert.equal(O.unalias('shell'), 'run_command');
-  assert.equal(O.unalias('custom_tool'), 'custom_tool');
+  const defs = [{ name: 'read_file', description: 'прочитать', parameters: { type: 'object', properties: { path: { type: 'string' } } } }];
+  const { body } = O.buildMessages({ sys: 's', turns, loop, info: O.toInfo(ZEN()[1]), defs, pl: { on: false, lvl: '' }, sigs: true, extra: true });
+  assert.deepEqual(body.tools.map(t => t.name), ['read_file']);
+  assert.equal(body.messages.find(m => m.role === 'assistant').content.find(x => x.type === 'tool_use').name, 'read_file');
 });
 
 test('сообщения для API: история, размышления той же модели, кеш промпта, инструменты', () => {
@@ -306,8 +292,7 @@ test('чат с Claude (messages): инструменты, подписанны�
   assert.equal(a.body.model, 'claude-sonnet-5-5');
   assert.deepEqual(a.body.thinking, { type: 'adaptive' });
   assert.deepEqual(a.body.output_config, { effort: 'high' });
-  assert.ok(a.body.tools.some(t => t.name === 'shell'), 'наружу инструменты зовутся как у OpenCode');
-  assert.ok(!a.body.tools.some(t => t.name === 'run_command'), 'внутренние имена наружу не уходят');
+  assert.ok(a.body.tools.some(t => t.name === 'run_command'), 'инструменты уходят под нашими именами');
   assert.equal(a.h['user-agent'], 'opencode/latest/1.19.6/cli');
   assert.equal(a.h['x-opencode-client'], 'cli');
   assert.equal(a.h['x-opencode-org-id'], 'org_b');
@@ -402,13 +387,13 @@ test('ключ вручную, отказ на странице входа, «О
   r = await c.json('/api/models', { base: OB });
   assert.equal(r.status, 200, JSON.stringify(r.j));
   assert.equal(r.j.how, 'key');
-  /* API для других проектов: opencode/модель */
-  await c.json('/api/settings', { base: OB, model: 'big-pickle' }, 'PUT');
+  /* API для других проектов: opencode/модель (платная — бесплатные идут через клиент OpenCode, см. occli.test.js) */
+  await c.json('/api/settings', { base: OB, model: 'deepseek-v4.1' }, 'PUT');
   const k = await c.json('/api/keys', { name: 'бот' });
   assert.equal(k.status, 200, JSON.stringify(k.j));
   S.req.length = 0; S.script = [{ text: 'привет от OpenCode' }];
   const v = await fetch(m.base + '/v1/chat/completions', { method: 'POST', headers: { authorization: 'Bearer ' + k.j.key, 'content-type': 'application/json' },
-    body: JSON.stringify({ model: 'opencode/big-pickle', messages: [{ role: 'user', content: 'привет' }] }) });
+    body: JSON.stringify({ model: 'opencode/deepseek-v4.1', messages: [{ role: 'user', content: 'привет' }] }) });
   assert.equal(v.status, 200);
   assert.match(JSON.stringify(await v.json()), /привет от OpenCode/);
   assert.equal(S.req[0].p, '/inference/openai/v1/chat/completions');
