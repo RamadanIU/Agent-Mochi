@@ -1281,11 +1281,11 @@ export class Chat extends EventEmitter {
       if (OCC.isFree(oi)) {
         this.partial = '';
         const T = { shell: 'run_command', bash: 'run_command', read: 'read_file', edit: 'edit_file', write: 'write_file' };
-        const r = await OCC.run({ model: S.model, lvl: OC.plan(oi, !!S.think, S.effort).lvl, H: this.doc.v.hist, seed: this.u.id + ':' + this.cid,
+        const r = await OCC.run({ model: S.model, lvl: OC.plan(oi, !!S.think, S.effort).lvl, H: this.doc.v.hist,
           dir: userDir(this.u), signal: sig, onText: d => { this.partial += d; this.emit('delta', d, this.cid); },
           onTool: t => { const nm = T[t.name] || t.name, a = t.input && typeof t.input === 'object' ? t.input : {}, p = a.path || a.filePath || '';
             this.push({ kind: 'tool', name: nm, label: 'OpenCode: ' + (t.title && t.title !== t.name ? t.title : labelFor(nm, { ...a, path: p, action: a.description })), hint: String(a.command || p).slice(0, 2000), state: t.ok ? 'ok' : 'bad' }); } });
-        return { text: r.text, calls: [], used: r.used, occ: { s: r.ses } };
+        return { text: r.text, calls: [], used: r.used, ...(r.ses ? { occ: { s: r.ses, v: 2 } } : {}) };
       }
       for (let again = false; ; again = true) {
         const key = await this.ocKey(again);
