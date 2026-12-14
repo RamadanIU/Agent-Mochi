@@ -709,7 +709,7 @@ async function dsCatch(t, mine, dev = dsDev) {
 }
 function mirror() {
   if (!srvSet) return;
-  Object.assign(cfg, { base: srvSet.base, model: srvSet.model, sys: srvSet.sys, vis: srvSet.vis, think: !!srvSet.think, effort: srvSet.effort || '', stepLimit: srvSet.stepLimit, maxSteps: srvSet.maxSteps, key: '' });
+  Object.assign(cfg, { base: srvSet.base, model: srvSet.model, sys: srvSet.sys, vis: srvSet.vis, think: !!srvSet.think, effort: srvSet.effort || '', stepLimit: srvSet.stepLimit, maxSteps: srvSet.maxSteps, pause: !!srvSet.pause, pauseSec: srvSet.pauseSec || 0, key: '' });
   provSaved = Object.fromEntries((srvSet.provs || []).map(p => [p.base, p]));
   provOpts();
 }
