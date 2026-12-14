@@ -181,6 +181,49 @@ test('лимит шагов: из настроек, выключается', asy
   assert.equal(evs.filter(e => e.ev === 'log' && e.d.kind === 'assistant').at(-1).d.text, 'цикл готов');
 });
 
+test('пауза между шагами: своя у каждого провайдера, ждёт перед каждым следующим шагом, «Стоп» её обрывает', async () => {
+  const c = await registered(m, 'pause');
+  const other = 'http://127.0.0.1:9/v1';
+  assert.equal((await c.json('/api/settings', { base: model.url, model: 'fake-1', pause: true, pauseSec: 0 }, 'PUT')).status, 400);
+  assert.equal((await c.json('/api/settings', { pauseSec: 'долго' }, 'PUT')).status, 400);
+  assert.equal((await c.json('/api/settings', { pauseSec: 3601 }, 'PUT')).status, 400);
+  let s = (await c.json('/api/settings', { base: model.url, model: 'fake-1', pause: true, pauseSec: 0.4 }, 'PUT')).j;
+  assert.equal(s.pause, true); assert.equal(s.pauseSec, 0.4); assert.equal(s.maxPause, 3600);
+  /* другой провайдер — без паузы; вернулись — пауза снова его */
+  s = (await c.json('/api/settings', { base: other, key: 'sk-x', model: 'm' }, 'PUT')).j;
+  assert.equal(s.pause, false);
+  assert.deepEqual(s.provs.find(p => p.base === model.url.replace(/\/+$/, '')), { base: model.url.replace(/\/+$/, ''), model: 'fake-1', hasKey: false, pause: true, pauseSec: 0.4 });
+  s = (await c.json('/api/settings', { base: model.url }, 'PUT')).j;
+  assert.equal(s.pause, true); assert.equal(s.pauseSec, 0.4); assert.equal(s.model, 'fake-1');
+  /* «цикл» — четыре шага с инструментами и ответ: четыре паузы */
+  let p = c.events(doneRun, 20000);
+  await sleep(200);
+  let t0 = Date.now();
+  await c.json('/api/chat', { text: 'цикл' });
+  let evs = await p;
+  assert.equal(evs.filter(e => e.ev === 'log' && e.d.kind === 'assistant').at(-1).d.text, 'цикл готов');
+  assert.ok(Date.now() - t0 >= 1600, 'с паузами — ' + (Date.now() - t0) + ' мс');
+  /* выключили — число остаётся на потом, задача идёт без ожидания */
+  s = (await c.json('/api/settings', { pause: false }, 'PUT')).j;
+  assert.equal(s.pause, false); assert.equal(s.pauseSec, 0.4);
+  p = c.events(doneRun, 20000);
+  await sleep(200);
+  t0 = Date.now();
+  await c.json('/api/chat', { text: 'цикл снова' });
+  await p;
+  assert.ok(Date.now() - t0 < 1600, 'без пауз — ' + (Date.now() - t0) + ' мс');
+  /* длинная пауза: «Стоп» не ждёт её конца */
+  await c.json('/api/settings', { pause: true, pauseSec: 30 }, 'PUT');
+  p = c.events(doneRun, 20000);
+  await sleep(200);
+  await c.json('/api/chat', { text: 'цикл третий' });
+  await sleep(1000); /* первый шаг уже сделан — идёт пауза */
+  t0 = Date.now();
+  assert.equal((await c.json('/api/chat/stop', {})).j.running, false);
+  await p;
+  assert.ok(Date.now() - t0 < 1000, 'остановилась за ' + (Date.now() - t0) + ' мс');
+});
+
 test('остановка убивает команду', async () => {
   const c = await registered(m, 'erin');
   await c.json('/api/settings', { base: model.url, model: 'fake-1' }, 'PUT');

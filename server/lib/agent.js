@@ -39,6 +39,14 @@ export const DEF_SETTINGS = { base: 'https://api.openai.com/v1', key: '', model:
   subProvider: '', subModel: '', subMaxSteps: SA.DEF_SUB_STEPS };
 /* лимит шагов подряд (настройки → Модель): число от 1 до MAX_STEPS */
 export const MAX_STEPS = 10000;
+/* пауза между шагами — у каждого провайдера своя (provs[адрес] = { …, pause, pauseSec }): например, чтобы не упираться
+   в лимит запросов в минуту. pauseSec — секунды, от 0.1 до MAX_PAUSE; выключена — 0 */
+export const MAX_PAUSE = 3600;
+export const pauseOf = S => {
+  const p = S?.provs?.[String(S.base || '').trim().replace(/\/+$/, '')];
+  const n = +p?.pauseSec;
+  return p?.pause && n > 0 ? Math.min(n, MAX_PAUSE) : 0;
+};
 
 /* к модулю Telegram (он подключается сам, чтобы не было кольцевых импортов); models — списки моделей провайдеров (server.js) */
 export const hooks = { tg: null, models: null };
@@ -541,7 +549,7 @@ export class Chat extends EventEmitter {
   /* rc — в каком чате работает агент (rt — его название), ctx — сколько токенов занимает его разговор (цвет экрана компьютера) */
   runState() {
     const r = this.doc.v.run;
-    return { running: this.running, rc: this.cid, rt: this.meta()?.title || '', ctx: this.ctxSize(), ...(this.doc.v.cache ? { cache: this.doc.v.cache } : {}), ...(r ? { origin: r.origin, t: r.t, steps: r.steps } : {}), ...(this.chk ? { wait: 'check', at: this.chk.at } : {}), ...(this.subNow && this.running ? { sub: this.subNow } : {}) };
+    return { running: this.running, rc: this.cid, rt: this.meta()?.title || '', ctx: this.ctxSize(), ...(this.doc.v.cache ? { cache: this.doc.v.cache } : {}), ...(r ? { origin: r.origin, t: r.t, steps: r.steps } : {}), ...(this.chk ? { wait: 'check', at: this.chk.at } : {}), ...(this.pauseAt && this.running ? { pause: this.pauseAt } : {}), ...(this.subNow && this.running ? { sub: this.subNow } : {}) };
   }
   /* заполненность контекста: что модель видела в последнем запросе (по её usage или по оценке), а у чата без запросов — оценка истории */
   ctxSize() {
@@ -956,10 +964,21 @@ export class Chat extends EventEmitter {
   async loop(sig, g) {
     const H = this.doc.v.hist, run = this.doc.v.run;
     let ask = false; /* в этом шаге модель отвечает на сообщения из Telegram — её пояснение по ходу дела тоже туда */
+    let first = true;
     for (;;) {
+      let step = this.stepCtl = new AbortController();
+      /* пауза между шагами (настройки провайдера): перед каждым шагом, кроме первого. «Стоп» обрывает её вместе с задачей,
+         «Прочитать сейчас» — только паузу: шаг с новыми сообщениями начинается сразу */
+      const wait = first ? 0 : pauseOf(this.settings());
+      first = false;
+      if (wait) {
+        this.pauseAt = Date.now() + wait * 1000;
+        try { await sleep(wait * 1000, AbortSignal.any([sig, step.signal])); } finally { this.pauseAt = 0; }
+        if (sig.aborted || g !== this.gen) throw abortErr();
+        if (step.signal.aborted) step = this.stepCtl = new AbortController();
+      }
       const got = this.takeQueue();
       if (got.length) { run.base = run.steps; ask = got.some(q => q.origin === 'tg'); }
-      const step = this.stepCtl = new AbortController();
       try {
         const text = await this.step(AbortSignal.any([sig, step.signal]), g, H, run, ask);
         ask = false;

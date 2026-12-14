@@ -1855,6 +1855,8 @@ const tick=setInterval(paint,100);paint();
     <div class="grp" data-i="steps"><h3 class="gh">Шаги агента</h3>
     <label class="sw" data-help="lim"><span>Ограничение шагов<small>Останавливается, чтобы не зациклиться</small></span><button class="qm" type="button" data-help="lim" aria-label="Подробнее">?</button><input type="checkbox" role="switch" id="c-lim"></label>
     <label class="f" id="f-steps">Шагов подряд, не больше<input id="c-steps" type="number" min="1" max="10000" step="1" inputmode="numeric"></label><small id="sh" hidden></small>
+    <label class="sw" data-help="pause"><span>Пауза между шагами<small>У этого провайдера — ждать перед каждым следующим шагом</small></span><button class="qm" type="button" data-help="pause" aria-label="Подробнее">?</button><input type="checkbox" role="switch" id="c-pause"></label>
+    <label class="f" id="f-psec">Пауза, секунд<input id="c-psec" type="number" min="0.1" max="3600" step="0.1" inputmode="decimal"></label><small id="psh" hidden></small>
     </div>
     <details class="fold" data-k="sys"><summary><span class="ft">Характер Personal Computer</span></summary><div class="fb">
       <label class="f">Инструкция для модели<textarea id="c-sys"></textarea></label>
@@ -4370,6 +4372,8 @@ const DEF={base:'https://api.openai.com/v1',key:'',model:'gpt-4o-mini',think:fal
  stepLimit:true,maxSteps:40};
 /* лимит шагов подряд: целое от 1 до MAXSTEPS_CAP, иначе null */
 const MAXSTEPS_CAP=10000,stepsOk=v=>{const n=Math.round(+v);return String(v).trim()&&n>=1&&n<=MAXSTEPS_CAP?n:null};
+/* пауза между шагами (у каждого провайдера своя): секунды от 0.1 до MAXPAUSE, иначе null */
+const MAXPAUSE=3600,DEFPAUSE=5,pauseOk=v=>{const n=Math.round(+v*10)/10;return String(v).trim()&&n>=0.1&&n<=MAXPAUSE?n:null};
 let cfg={...DEF};
 try{Object.assign(cfg,JSON.parse(localStorage.getItem('llmlinux')||'{}'))}catch(e){}
 /* защита от испорченных/старых настроек */
@@ -4479,11 +4483,11 @@ function keyHint(){const b=nb($('#c-base').value),sv=provSaved[b],w=webOf(b),wa=
   $('#f-think').hidden=!w||ag;$('#f-vis').hidden=!!w&&!acc;$('#f-effort').hidden=!isCo(b);
   $('#f-think').querySelector('span').firstChild.nodeValue=isDs(b)?'DeepThink':'Размышление';
   $('#f-effort').querySelector('.fl').firstChild.nodeValue=acc?'Глубина размышления':'Уровень размышления';if(acc&&window.coEffort)coEffort()}
-function syncSet(){const p=prov.value;$('#f-steps').hidden=!$('#c-lim').checked;$('#sh').hidden=true;$('#f-base').hidden=!!PRESETS[p];$('#f-key').hidden=LOCAL.includes(p);keyHint()}
+function syncSet(){const p=prov.value;$('#f-steps').hidden=!$('#c-lim').checked;$('#sh').hidden=true;$('#f-psec').hidden=!$('#c-pause').checked;$('#psh').hidden=true;$('#f-base').hidden=!!PRESETS[p];$('#f-key').hidden=LOCAL.includes(p);keyHint()}
 function fill(s){
   for(const k in F)$(F[k]).value=s[k]||'';
   const b=nb(s.base);prov.value=Object.keys(PRESETS).find(k=>PRESETS[k]===b)||(provSaved[b]?b:CUSTOM);
-  $('#c-sfx').checked=s.sfx!==false;$('#c-room').checked=s.room!==false;$('#c-vol').value=Number.isFinite(+s.vol)&&s.vol!==''?s.vol:60;$('#c-crt').value=s.crt||'';$('#c-key').type='password';$('#c-eye').setAttribute('aria-pressed','false');$('#c-vis').checked=s.vis!==false;$('#c-think').checked=!!s.think;effortVal=s.effort||'';window.coEffort&&coEffort();$('#c-lim').checked=s.stepLimit!==false;$('#c-steps').value=s.maxSteps||DEF.maxSteps;$('#c-tts').checked=s.tts!==false;$('#c-vlang').value=s.vlang||(window.personalComputerGuess?personalComputerGuess():'ru-RU');
+  $('#c-sfx').checked=s.sfx!==false;$('#c-room').checked=s.room!==false;$('#c-vol').value=Number.isFinite(+s.vol)&&s.vol!==''?s.vol:60;$('#c-crt').value=s.crt||'';$('#c-key').type='password';$('#c-eye').setAttribute('aria-pressed','false');$('#c-vis').checked=s.vis!==false;$('#c-think').checked=!!s.think;effortVal=s.effort||'';window.coEffort&&coEffort();$('#c-lim').checked=s.stepLimit!==false;$('#c-steps').value=s.maxSteps||DEF.maxSteps;$('#c-pause').checked=!!s.pause;$('#c-psec').value=+s.pauseSec>0?s.pauseSec:DEFPAUSE;$('#c-tts').checked=s.tts!==false;$('#c-vlang').value=s.vlang||(window.personalComputerGuess?personalComputerGuess():'ru-RU');
   syncSet()}
 /* выбранный уровень размышления Coarena: список под моделью строит client.js (coEffort) — у каждой модели свои уровни */
 let effortVal='';
@@ -4491,9 +4495,10 @@ let effortVal='';
 let provNew=false;
 /* сохранённый провайдер — подставляем его последнюю модель, ключ сервер возьмёт свой; «Другой» — пустой адрес для нового */
 prov.onchange=()=>{const b=provBase(prov.value),sv=provSaved[b];$('#c-base').value=b;$('#c-key').value='';
+  $('#c-pause').checked=!!(sv&&sv.pause);$('#c-psec').value=sv&&+sv.pauseSec>0?sv.pauseSec:DEFPAUSE;
   if(sv&&sv.model){mi().value=sv.model;provNew=false}else{provNew=true;if(isDs(b))mi().value='deepseek'}
   syncSet();if(b)loadModels();else{$('#mh').textContent='';$('#c-base').focus()}};
-$('#c-lim').onchange=syncSet;
+$('#c-lim').onchange=syncSet;$('#c-pause').onchange=syncSet;
 /* карточка аккаунта: «Другой аккаунт» показывает способы входа и у подключённого */
 $('#wa-swap').onclick=()=>{const on=$('#wa').classList.toggle('swap');$('#wa-swap').setAttribute('aria-expanded',on)};
 /* «Войти через Google»: копируем команду и открываем сайт; с телефона консоли нет — объясняем, как сделать с компьютера */
@@ -4552,6 +4557,7 @@ function helpOf(k){const w=webOf($('#c-base').value)||WEB.qw,n=w.name,s=w.site,d
       +(m&&m.efforts&&m.efforts.length?'<p>У '+esc(m.name||m.id)+' уровни: '+m.efforts.map(e=>esc((window.coNames||{})[e]||e)).join(', ')+'.</p>':'')
       +'<p>«Как решит модель» — уровень по умолчанию у самой модели. Если выбранного уровня у модели нет, берётся ближайший.</p><p>В чате размышлений не видно. Если интересно, о чём думала модель, зажми компьютер — откроется окно с размышлениями по шагам. Если модель потратит на размышления весь ответ, Personal Computer сам повторит запрос уровнем ниже.</p>'}}
   if(k==='vis')return{t:'Показывать файлы модели',h:'<p>Картинки и PDF из твоих сообщений уходят прямо в модель — она видит их сама.</p><p>Выключи, если модель не умеет их читать: файлы всё равно лягут на сервер в inbox/, и Personal Computer откроет их своими инструментами.</p>'};
+  if(k==='pause')return{t:'Пауза между шагами',h:'<p>Перед каждым следующим шагом Personal Computer ждёт заданное число секунд. Пригодится, когда провайдер ограничивает число запросов в минуту или отвечает «слишком много запросов».</p><p>Пауза своя у каждого провайдера: сменишь провайдера — возьмётся его пауза. Первый шаг задачи начинается сразу, «Стоп» и «Прочитать сейчас» не ждут конца паузы.</p>'};
   if(k==='lim')return{t:'Ограничение шагов',h:'<p>Personal Computer останавливается после стольких шагов подряд, чтобы не зациклиться, — продолжить можно кнопкой «Повторить».</p><p>Выключи — будет работать до конца задачи или до «Стоп».</p>'};
   return null}
 /* справка Kiro: вход окошком Kiro, кредиты, токен из Kiro IDE, размышление */
@@ -4612,8 +4618,12 @@ hpop.addEventListener('click',helpClick);$('#hlp-b').addEventListener('click',he
   document.addEventListener('contextmenu',e=>{if(e.target.closest&&e.target.closest('#dlg [data-help]'))e.preventDefault()},true)}
 /* лимит шагов: пустое или вне 1…10000 не сохраняем, а показываем ошибку у поля */
 function readSteps(){const n=stepsOk($('#c-steps').value),h=$('#sh');
-  if(n||!$('#c-lim').checked){h.hidden=true;return{stepLimit:$('#c-lim').checked,maxSteps:n||undefined}}
+  if(n||!$('#c-lim').checked){h.hidden=true;return readPause({stepLimit:$('#c-lim').checked,maxSteps:n||undefined})}
   stab('ai');h.hidden=false;h.textContent='Шагов подряд — целое число от 1 до '+MAXSTEPS_CAP;h.dataset.s='err';$('#c-steps').focus();return null}
+/* пауза между шагами — для провайдера, который сейчас выбран в настройках */
+function readPause(o){const on=$('#c-pause').checked,n=pauseOk($('#c-psec').value),h=$('#psh');
+  if(n||!on){h.hidden=true;return{...o,pause:on,...(n?{pauseSec:n}:{})}}
+  stab('ai');h.hidden=false;h.textContent='Пауза — число секунд от 0.1 до '+MAXPAUSE;h.dataset.s='err';$('#c-psec').focus();return null}
 const stabs=[...document.querySelectorAll('.stabs button')];
 function stab(p){stabs.forEach(b=>{const on=b.dataset.p===p;b.classList.toggle('on',on);b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1});
   document.querySelectorAll('.spane').forEach(x=>x.hidden=x.id!=='p-'+p);$('.sbody').scrollTop=0}

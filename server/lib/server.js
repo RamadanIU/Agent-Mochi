@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { CFG } from './config.js';
 import { ensureDir, flushAll, seal } from './store.js';
 import * as A from './auth.js';
-import { getChat, resumeAll, DEF_SETTINGS, MAX_STEPS, toolCatalog, setTools, hooks, noteCtx } from './agent.js';
+import { getChat, resumeAll, DEF_SETTINGS, MAX_STEPS, MAX_PAUSE, toolCatalog, setTools, hooks, noteCtx } from './agent.js';
 import * as SA from './subagent.js';
 import { apiFetch, cfBlock, cfMessage } from './net.js';
 import * as QW from './qwen.js';
@@ -214,6 +214,9 @@ function provsOf(S) {
   if (S.key && S.base && !P[S.base]) P[S.base] = { key: S.key, model: S.model || DEF_SETTINGS.model };
   return P;
 }
+/* пауза между шагами провайдера (см. pauseOf в agent.js): выключена — pause: false, pauseSec — последнее заданное число */
+const pausePub = p => ({ pause: !!p?.pause, pauseSec: +p?.pauseSec > 0 ? +p.pauseSec : 0 });
+const pauseNum = v => { const n = Math.round(+v * 10) / 10; return String(v ?? '').trim() !== '' && n >= 0.1 && n <= MAX_PAUSE ? n : null; };
 const pubSettings = c => {
   /* qwAuth — вход в Qwen (email и хеш пароля), dsAuth — вход в DeepSeek (логин и зашифрованный пароль),
      krAuth — вход в Kiro, agAuth — вход в Antigravity (refresh-токен зашифрованным), zcAuth — вход в Z Code:
@@ -225,7 +228,8 @@ const pubSettings = c => {
     ocLogin: ocAuth ? { how: ocAuth.how || '', email: ocAuth.email || '', org: ocAuth.orgName || '' } : null,
     ocCli: OCC.available(),
     zcLogin: zcAuth ? { how: zcAuth.how || '', email: zcAuth.email || '', site: zcAuth.site || '' } : null,
-    provs: Object.entries(provsOf(S)).map(([base, p]) => ({ base, model: p.model || '', hasKey: !!p.key })) };
+    ...pausePub(provsOf(S)[normBase(S.base || DEF_SETTINGS.base)]), maxPause: MAX_PAUSE,
+    provs: Object.entries(provsOf(S)).map(([base, p]) => ({ base, model: p.model || '', hasKey: !!p.key, ...(p.pause || p.pauseSec ? pausePub(p) : {}) })) };
 };
 function putSettings(c, b) {
   const s = c.set.v, steps = b.maxSteps === undefined ? undefined : Math.round(+b.maxSteps);
@@ -245,12 +249,15 @@ function putSettings(c, b) {
     return c.set.save();
   }
   if (steps !== undefined && !(steps >= 1 && steps <= MAX_STEPS)) throw new HttpErr(400, 'Лимит шагов — от 1 до ' + MAX_STEPS);
+  const pSec = b.pauseSec === undefined || b.pauseSec === null || b.pauseSec === '' ? undefined : pauseNum(b.pauseSec);
+  if (pSec === null) throw new HttpErr(400, 'Пауза между шагами — от 0.1 до ' + MAX_PAUSE + ' секунд');
   if (b.base !== undefined) {
     const base = normBase(b.base);
     if (base && !/^https?:\/\/[^\s]+$/i.test(base)) throw new HttpErr(400, 'Адрес API должен начинаться с http:// или https://');
     s.base = base || DEF_SETTINGS.base;
   }
   const cur = s.base || DEF_SETTINGS.base, moved = cur !== prev;
+  if (b.pause && pSec === undefined && !(+P[cur]?.pauseSec > 0)) throw new HttpErr(400, 'Укажи паузу между шагами в секундах');
   /* «Сбросить всё» стирает ключи всех провайдеров */
   if (b.clearKey) { s.key = ''; for (const k in P) delete P[k]; delete s.qwAuth; delete s.dsAuth; delete s.krAuth; delete s.agAuth; delete s.zcAuth; delete s.ocAuth; }
   /* Kiro, Antigravity, Z Code и OpenCode: доступ приходит только входом (kiroLogin / agLogin / zcLogin / ocLogin, «Токен вручную») — вписанное в поле ключа не берём */
@@ -280,7 +287,11 @@ function putSettings(c, b) {
     s.subMaxSteps = n;
   }
   if (!b.clearKey) {
-    P[cur] = { key: s.key || '', model: s.model || DEF_SETTINGS.model };
+    const pv = P[cur] || {};
+    P[cur] = { key: s.key || '', model: s.model || DEF_SETTINGS.model,
+      ...(b.pause !== undefined ? { pause: !!b.pause } : pv.pause ? { pause: true } : {}),
+      ...(pSec !== undefined ? { pauseSec: pSec } : pv.pauseSec ? { pauseSec: pv.pauseSec } : {}) };
+    if (!P[cur].pause) delete P[cur].pause;
     const ks = Object.keys(P); while (ks.length > MAX_PROVS) delete P[ks.shift()];
   }
   c.set.save();
