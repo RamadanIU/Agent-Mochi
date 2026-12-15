@@ -871,7 +871,8 @@ $('#c-save').onclick = async () => {
   try { window.personalComputerRoom && personalComputerRoom.sndUI(); } catch (x) {}
   if (!cfg.tts && window.personalComputerStop) personalComputerStop();
   const body = { base: $('#c-base').value.trim(), model: $('#c-model').value.trim(), sys: $('#c-sys').value.trim(), vis: $('#c-vis').checked, think: $('#c-think').checked, ...st };
-  if (isCo(body.base) || ((isKr(body.base) || isAg(body.base) || isDa(body.base) || isNv(body.base) || (window.isOc && isOc(body.base))) && !$('#f-effort').hidden)) body.effort = $('#c-effort').value;
+  if (isCo(body.base) || ((isKr(body.base) || isAg(body.base) || isDa(body.base) || isNv(body.base) || isGm(body.base) || (window.isOc && isOc(body.base))) && !$('#f-effort').hidden)) body.effort = $('#c-effort').value;
+  const gm = window.gmBody && gmBody(body.base); if (gm) body.gm = gm;
   const k = $('#c-key').value.trim();
   if (k) body.key = k; else if (clearKey) body.clearKey = true;
   try {
@@ -1806,6 +1807,192 @@ helpOf = function (k) {
   if (k === 'vis') return { t: 'Показывать файлы модели', h: '<p>Картинки уходят прямо в модель, если она их видит (пометка «картинки»). PDF модели NVIDIA не принимают: файл лежит в inbox/, и Personal Computer прочтёт его сам.</p>' };
   return helpOf3(k);
 };
+/* ---------- Google (Gemini API): официальный API по ключу AIza… (сервер — gemini.js) ----------
+   Под ключом и моделью — что умеет модель и сколько стоит, карточка лимитов (свой счёт сервера: Google остаток не сообщает),
+   в группе «Google» — папки: инструменты Google, кэш и скорость, свои лимиты, дополнительно. Пояснения — только под «?» */
+window.isGm = b => { try { return new URL(String(b || '').trim()).hostname === 'generativelanguage.googleapis.com'; } catch (e) { return false; } };
+{ const e = Object.entries(PRESETS); e.splice(e.findIndex(x => x[0] === 'NVIDIA Build') + 1, 0, ['Google (Gemini API)', 'https://generativelanguage.googleapis.com/v1beta']);
+  for (const [k] of e) delete PRESETS[k]; for (const [k, v] of e) PRESETS[k] = v; provOpts(); }
+let gmInfo = {}, gmLim = [], gmTier = '', gmReset = 0, gmBase = null, gmO = {}, gmKeyOk = false;
+const gmOn = () => isGm($('#c-base').value), gmInfoOf = () => gmInfo[mi().value.trim()] || null;
+const gmNames = { minimal: 'Минимальная', low: 'Низкая', medium: 'Средняя', high: 'Высокая', xhigh: 'Очень высокая' };
+const gmSw = (id, t, s, h) => `<label class="sw" data-help="${h}"><span>${t}<small id="${id}-s">${s}</small></span><button class="qm" type="button" data-help="${h}" aria-label="Подробнее">?</button><input type="checkbox" role="switch" id="${id}"></label>`;
+const gmSel = (id, t, h, opts) => `<label class="f"><span class="fl">${t}<button class="qm" type="button" data-help="${h}" aria-label="Подробнее">?</button></span><select id="${id}">${opts.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select></label>`;
+const gmFold = (k, t, body) => `<details class="fold" data-k="${k}"><summary><span class="ft">${t}</span><span class="fm" id="${k}-m"></span></summary><div class="fb">${body}</div></details>`;
+$('#mh').insertAdjacentHTML('afterend', '<div class="wa-cr gm-q" id="gm-q" hidden><div class="wa-crt"><span id="gm-ql">Лимиты</span><b id="gm-qn"></b><button class="qm" type="button" data-help="gmlim" aria-label="Подробнее">?</button></div><div id="gm-qs"></div><small id="gm-qf"></small></div>');
+$('.grp[data-i=abil]').insertAdjacentHTML('afterend', '<div class="grp" data-i="gm" id="gm-grp" hidden><h3 class="gh">Google</h3>'
+  + gmFold('gmt', 'Инструменты Google', gmSw('gm-search', 'Поиск Google', 'Свежие данные из интернета', 'gs') + gmSw('gm-url', 'Чтение ссылок', 'Страницы по ссылкам', 'gu')
+    + gmSw('gm-code', 'Запуск кода', 'Python у Google', 'gc') + gmSw('gm-maps', 'Google Карты', 'Места и маршруты', 'gmap'))
+  + gmFold('gmc', 'Кэш и скорость', gmSel('gm-cache', 'Кэш', 'gcache', [['', 'Автоматический'], ['explicit', 'Гарантированный']])
+    + gmSel('gm-tier', 'Скорость', 'gtier', [['', 'Обычная'], ['flex', 'Экономная (Flex)'], ['priority', 'Быстрая (Priority)']]))
+  + gmFold('gml', 'Мои лимиты', '<p class="gm-lt"><span>Модель: <b id="gm-lmod"></b></span><button class="qm" type="button" data-help="glim" aria-label="Подробнее">?</button></p><div class="brow">'
+    + [['rpm', 'Запросов в минуту'], ['tpm', 'Токенов в минуту'], ['rpd', 'Запросов в сутки']].map(([k, t]) => `<label class="f">${t}<input id="gm-${k}" type="number" min="1" max="1000000000" step="1" inputmode="numeric" placeholder="не задан"></label>`).join('') + '</div>')
+  + gmFold('gmx', 'Дополнительно', gmSel('gm-media', 'Качество картинок', 'gmedia', [['', 'По умолчанию'], ['low', 'Низкое (дешевле)'], ['medium', 'Среднее'], ['high', 'Высокое']])
+    + gmSw('gm-safe', 'Фильтры Google', 'Обрывают спорные ответы', 'gsafe'))
+  + '</div>');
+css.textContent += `
+.gm-q{margin-top:14px}.gm-q .wa-crt .qm{margin-left:auto}.gm-q .wa-crt b{margin-left:auto}.gm-q .wa-crt b+.qm{margin-left:8px}
+.gm-q .wa-qr small,#gm-qf{display:block;margin-top:5px;font:7px/1.6 var(--pf);color:var(--mut)}
+.gm-q .wa-qr[data-low] b{color:var(--err)}#gm-qf.bad{color:var(--err)}
+.grp[data-i=gm]{--ico:var(--j-globe)}
+.gm-lt{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:6px 0 0;font:7px/1.6 var(--pf);color:var(--mut)}.gm-lt b{font-weight:400;color:var(--fg)}
+#gm-grp .sw small.gm-no{color:var(--err)}
+`;
+const gmNum = n => { n = +n || 0; return n >= 1e6 ? (Math.round(n / 1e5) / 10).toLocaleString('ru-RU') + ' млн' : n >= 1e4 ? Math.round(n / 1e3).toLocaleString('ru-RU') + ' тыс.' : Math.round(n).toLocaleString('ru-RU'); };
+const gmAt = ms => new Date(ms).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+const gmUsd = x => '$' + (x < 0.1 ? (+x).toFixed(3).replace(/0$/, '') : (+x).toFixed(2)).replace('.', ',');
+const gmModel = () => mi().value.trim();
+/* черновик настроек Google — из сохранённых у провайдера; сохраняется вместе с остальными (кнопка «Сохранить») */
+function gmLoad(base) {
+  gmBase = base; gmO = JSON.parse(JSON.stringify(provSaved[base]?.gm || {})); gmO.lim = gmO.lim || {};
+  for (const k of ['search', 'url', 'code', 'maps']) $('#gm-' + k).checked = !!gmO[k];
+  $('#gm-cache').value = gmO.cache || ''; $('#gm-tier').value = gmO.tier || ''; $('#gm-media').value = gmO.media || ''; $('#gm-safe').checked = gmO.safety !== 'off';
+  gmSync();
+}
+window.gmBody = base => {
+  if (!isGm(base) || gmBase !== nb(base)) return null;
+  const o = {}; for (const k of ['search', 'url', 'code', 'maps']) if ($('#gm-' + k).checked) o[k] = true;
+  if ($('#gm-cache').value) o.cache = $('#gm-cache').value; if ($('#gm-tier').value) o.tier = $('#gm-tier').value; if ($('#gm-media').value) o.media = $('#gm-media').value;
+  if (!$('#gm-safe').checked) o.safety = 'off';
+  const lim = {}; for (const [m, v] of Object.entries(gmO.lim || {})) if (v && Object.keys(v).length) lim[m] = v;
+  if (Object.keys(lim).length) o.lim = lim;
+  return o;
+};
+$('#dlg').addEventListener('close', () => { gmBase = null; });
+/* итог справа в заголовке папки и что умеет модель */
+function gmSync() {
+  if (!gmOn()) return;
+  const m = gmInfoOf(), T = [['search', 'Поиск'], ['url', 'Ссылки'], ['code', 'Код'], ['maps', 'Карты']];
+  for (const [k] of T) { const c = $('#gm-' + k), s = $('#gm-' + k + '-s'), no = !!m && m[k] === false;
+    c.disabled = no; s.classList.toggle('gm-no', no); s.textContent = no ? 'Эта модель не умеет' : { search: 'Свежие данные из интернета', url: 'Страницы по ссылкам', code: 'Python у Google', maps: 'Места и маршруты' }[k]; }
+  const on = T.filter(([k]) => $('#gm-' + k).checked && !$('#gm-' + k).disabled).map(x => x[1]);
+  $('#gmt-m').textContent = on.length ? on.join(', ') : 'выключены';
+  const ex = $('#gm-cache').querySelector('[value=explicit]'); ex.disabled = !!m && !m.x; if (ex.disabled && $('#gm-cache').value) $('#gm-cache').value = '';
+  $('#gmc-m').textContent = ($('#gm-cache').value ? 'гарантированный' : 'авто') + ' · ' + { '': 'обычная', flex: 'экономная', priority: 'быстрая' }[$('#gm-tier').value];
+  const id = gmModel(), L = gmO.lim[id] || {};
+  $('#gm-lmod').textContent = m ? m.name : id || '—';
+  for (const k of ['rpm', 'tpm', 'rpd']) { const i = $('#gm-' + k); if (document.activeElement !== i) i.value = L[k] || ''; }
+  $('#gml-m').textContent = Object.keys(L).length ? [L.rpm && L.rpm + '/мин', L.rpd && L.rpd + '/сут'].filter(Boolean).join(' · ') || 'заданы' : 'не заданы';
+  $('#gmx-m').textContent = [$('#gm-media').value ? 'картинки: ' + $('#gm-media').selectedOptions[0].text.replace(/ \(.*/, '').toLowerCase() : '', $('#gm-safe').checked ? '' : 'без фильтров'].filter(Boolean).join(' · ') || 'как у Google';
+  gmCard();
+}
+for (const id of ['gm-search', 'gm-url', 'gm-code', 'gm-maps', 'gm-cache', 'gm-tier', 'gm-media', 'gm-safe']) $('#' + id).addEventListener('change', () => { gmSync(); gmHint(); });
+for (const k of ['rpm', 'tpm', 'rpd']) $('#gm-' + k).addEventListener('input', () => {
+  const id = gmModel(); if (!id) return;
+  const L = gmO.lim[id] = gmO.lim[id] || {}, n = Math.round(+$('#gm-' + k).value);
+  if (n >= 1 && n <= 1e9) L[k] = n; else delete L[k];
+  if (!Object.keys(L).length) delete gmO.lim[id];
+  gmSync();
+});
+const keyHint4 = keyHint;
+keyHint = function () {
+  keyHint4();
+  const on = gmOn(), base = nb($('#c-base').value);
+  $('#gm-grp').hidden = !on; if (!on) { $('#gm-q').hidden = true; return; }
+  $('#c-key').placeholder = provSaved[base]?.hasKey ? 'сохранён на сервере · пусто = не менять' : 'AIza… (aistudio.google.com/apikey)';
+  if (gmBase !== base) gmLoad(base);
+  gmEffort();
+};
+/* размышление: у Gemini 3 и новее его не выключить — только уровень; у 2.5 — переключатель и уровень (бюджет) */
+function gmEffort() {
+  const m = gmInfoOf(), sel = $('#c-effort'), off = !!m && !!m.off, think = !m || m.think !== false;
+  const list = !think ? [] : m && m.budget ? ['minimal', 'low', 'medium', 'high'] : m && m.lv && m.lv.length ? m.lv : ['low', 'medium', 'high'];
+  $('#f-think').hidden = !off; $('#f-think').querySelector('span').firstChild.nodeValue = 'Размышление';
+  sel.textContent = ''; sel.add(new Option('По умолчанию' + (m && gmNames[m.def] ? ' (' + gmNames[m.def].toLowerCase() + ')' : ''), ''));
+  for (const e of list) sel.add(new Option(gmNames[e] || e, e));
+  sel.value = list.includes(effortVal) ? effortVal : '';
+  $('#f-effort').hidden = !list.length || (off && !$('#c-think').checked);
+  $('#f-effort').querySelector('.fl').firstChild.nodeValue = 'Уровень размышления';
+}
+const coEffort4 = window.coEffort;
+window.coEffort = () => gmOn() ? gmEffort() : coEffort4();
+$('#c-think').addEventListener('change', () => { if (gmOn()) { gmEffort(); gmHint(); } });
+prov.addEventListener('change', () => { if (isGm(provBase(prov.value)) && provNew) { mi().value = 'gemini-4-hydrogen'; $('#c-think').checked = true; gmEffort(); } });
+const loadModels4 = loadModels;
+loadModels = async function () {
+  const base = nb($('#c-base').value), key = $('#c-key').value.trim(), h = $('#mh');
+  if (!isGm(base)) return loadModels4();
+  const t = ++mt;
+  h.textContent = 'Проверяю ключ Google…'; h.dataset.s = 'wait';
+  try {
+    const r = await post('api/models', { base, key }); if (t !== mt) return;
+    mdl = r.models.slice(); qwInfo = {};
+    gmInfo = Object.fromEntries((r.info || []).map(m => [m.id, { ...m, by: m.gemma ? 'Gemma' : m.v ? 'Gemini ' + Math.floor(m.v) : '' }]));
+    gmLim = r.limits || []; gmTier = r.tier || ''; gmReset = r.ptReset || 0; gmKeyOk = !r.needKey;
+    const cur = mi().value.trim(); if (mdl.length && (!cur || (provNew && !mdl.includes(cur)) || cur === DEF.model)) mi().value = r.def || mdl[0];
+    provNew = false; gmEffort(); gmSync();
+    if (r.needKey) { h.textContent = 'Вставь ключ Google (AIza…): бесплатно на aistudio.google.com/apikey'; delete h.dataset.s; return; }
+    h.dataset.s = 'ok'; gmHint(true);
+  } catch (e) {
+    if (t !== mt) return; h.dataset.s = 'err'; gmKeyOk = false; gmCard();
+    const u = e.j && e.j.upstream;
+    if ((e.status === 401 || u === 401) && !key && !(provSaved[base] && provSaved[base].hasKey)) { h.textContent = 'Вставь ключ Google (AIza…) с aistudio.google.com/apikey'; delete h.dataset.s; return; }
+    h.textContent = e.message;
+  }
+};
+/* под полем модели: имя, бесплатна ли, что видит, контекст, цена за 1M токенов (со скидкой скорости) */
+function gmHint(fresh) {
+  const h = $('#mh'), m = gmInfoOf();
+  if (!gmOn() || (h.dataset.s === 'err' && !fresh) || h.dataset.s === 'wait' || !mdl.length) return;
+  if (!m) { h.textContent = 'Такой модели нет у твоего ключа Google — выбери из списка'; h.dataset.s = 'err'; return; }
+  const k = { flex: 0.5, priority: 1.8 }[$('#gm-tier').value] || 1, p = m.price;
+  h.textContent = [m.name, m.free === true ? 'есть бесплатно' : m.free === false ? 'только платно' : '', m.img ? (m.pdf ? 'видит картинки и PDF' : 'видит картинки') : 'только текст',
+    m.ctx ? 'контекст ' + nvCtx(m.ctx) : '', p ? gmUsd(p.in * k) + ' вход, ' + gmUsd(p.out * k) + ' ответ за 1M (из кэша — ' + gmUsd(p.hit * k) + ')' : '', m.tools === false ? 'без инструментов — агенту не подойдёт' : '', m.old || ''].filter(Boolean).join(' · ');
+  h.dataset.s = m.tools === false ? 'err' : 'ok';
+}
+/* карточка лимитов выбранной модели: в минуту (запросы, токены) и за сутки; полоса — сколько осталось */
+function gmCard() {
+  const box = $('#gm-q'), rows = $('#gm-qs'), id = gmModel(), m = gmInfoOf();
+  if (!gmOn() || !gmKeyOk || !id) { box.hidden = true; return; }
+  box.hidden = false; rows.textContent = '';
+  const L = gmLim.find(x => x.id === id) || { day: { used: 0, lim: null }, rpm: { used: 0, lim: null }, tpm: { used: 0, lim: null }, stop: 0 }, own = gmO.lim[id] || {};
+  const lim = (x, k) => +own[k] > 0 ? +own[k] : x.lim;
+  $('#gm-ql').textContent = 'Лимиты · ' + (m ? m.name : id);
+  const tier = { free: 'Free', paid: 'платный' }[L.tier || gmTier] || '';
+  $('#gm-qn').textContent = tier;
+  const row = (name, used, max, tail) => {
+    const r = document.createElement('div'), left = max > 0 ? Math.max(0, 1 - used / max) : null;
+    r.className = 'wa-qr'; if (left !== null && left < 0.1) r.dataset.low = '1';
+    r.innerHTML = '<div class="wa-crt"><span></span><b></b></div>' + (max > 0 ? '<i class="wa-bar" aria-hidden="true"><i></i></i>' : '') + '<small></small>';
+    r.querySelector('span').textContent = name;
+    r.querySelector('b').textContent = max > 0 ? 'осталось ' + gmNum(Math.max(0, max - used)) + ' из ' + gmNum(max) : 'потрачено ' + gmNum(used);
+    if (max > 0) r.querySelector('.wa-bar i').style.width = Math.round(left * 100) + '%';
+    r.querySelector('small').textContent = tail || (max > 0 ? '' : 'потолок пока неизвестен');
+    rows.append(r);
+  };
+  const now = Date.now(), rpm = lim(L.rpm, 'rpm'), rpd = lim(L.day, 'rpd');
+  row('Запросы в минуту', L.rpm.used, rpm, rpm > 0 && L.rpm.used >= rpm && L.rpm.free > now ? 'освободится в ' + gmAt(L.rpm.free) : '');
+  row('Токены в минуту', L.tpm.used, lim(L.tpm, 'tpm'));
+  row('Запросы за сутки', L.day.used, rpd);
+  const f = $('#gm-qf'), stop = L.stop > now;
+  f.textContent = stop ? 'Google остановил запросы до ' + gmAt(L.stop) : gmReset ? 'Сутки сбросятся в ' + gmAt(gmReset) : '';
+  f.classList.toggle('bad', stop);
+}
+const gmMod = () => { if (gmOn()) { gmEffort(); gmSync(); gmHint(); } };
+mi().addEventListener('input', () => { if (gmOn() && $('#mh').dataset.s !== 'wait') delete $('#mh').dataset.s; gmMod(); });
+mi().addEventListener('change', gmMod);
+/* справка под «?» у Google */
+const helpOf4 = helpOf;
+helpOf = function (k) {
+  if (!gmOn()) return helpOf4(k);
+  const m = gmInfoOf(), nm = m ? esc(m.name) : 'этой модели';
+  const H = {
+    think: ['Размышление', '<p>Модель сначала думает, потом отвечает: умнее, но дольше, а размышления оплачиваются как ответ. Выключить его можно только у моделей Gemini 2.5 — Gemini 3 и новее думают всегда, у них есть только уровень.</p><p>Подписи размышлений Personal Computer возвращает Google сам — так модель не теряет нить между вызовами инструментов. Размышления по шагам — в окне по долгому нажатию на компьютер.</p>'],
+    effort: ['Уровень размышления', '<p>Сколько модель думает перед ответом: ниже — быстрее и дешевле, выше — для сложных задач.' + (m && m.lv && m.lv.length ? ' У ' + nm + ': ' + m.lv.map(e => esc((gmNames[e] || e).toLowerCase())).join(', ') + '.' : '') + '</p><p>Совет: не меняй уровень посреди разговора без нужды — Google кэширует начало запроса только при тех же настройках, и смена уровня делает следующий запрос дороже.</p>'],
+    vis: ['Показывать файлы модели', '<p>Картинки и PDF из твоих сообщений уходят прямо в модель — Gemini их видит. Качество картинок (и сколько токенов они занимают) — в «Google → Дополнительно».</p>'],
+    gmlim: ['Лимиты Google', '<p>Google ограничивает каждую модель: запросы в минуту, токены в минуту и запросы в сутки. Лимиты — на весь проект Google (все его ключи), у бесплатного уровня они меньше.</p><p><b>Google не сообщает, сколько осталось</b>, поэтому Personal Computer считает сам — по своим запросам с этого ключа. Потолок он узнаёт из ответа Google, когда лимит кончается, или берёт из «Мои лимиты».</p><p>Сутки сбрасываются в полночь по тихоокеанскому времени. Точные лимиты твоего проекта — на aistudio.google.com/rate-limit.</p><p>То же самое — в окне по долгому нажатию на компьютер.</p>'],
+    gs: ['Поиск Google', '<p>Модель сама ищет в Google, когда нужны свежие факты, и даёт ссылки на источники — они появятся под ответом.</p><p>Платно сверх бесплатного объёма: у Gemini 3 и новее 5 000 запросов в месяц бесплатно, дальше — $14 за 1 000.</p>'],
+    gu: ['Чтение ссылок', '<p>Модель сама открывает страницы, PDF и картинки по ссылкам из разговора (до 20 ссылок за запрос) — без инструментов Personal Computer. Прочитанное считается как вход.</p>'],
+    gc: ['Запуск кода', '<p>Модель пишет и запускает Python в песочнице Google: расчёты, таблицы, графики. Это отдельно от твоего компьютера — файлов на нём она так не видит. Код и результат — в журнале шагов.</p>'],
+    gmap: ['Google Карты', '<p>Места, адреса, часы работы, отзывы и маршруты из Google Карт — с ссылками на них под ответом.</p>'],
+    gcache: ['Кэш', '<p>Google берёт повторяющееся начало запроса из кэша — это в 10 раз дешевле (у Gemini 4 — в 20) и быстрее.</p><p><b>Автоматический</b> — Google сам решает, когда сработает кэш (бесплатно, но без гарантии). Personal Computer держит начало запроса неизменным, чтобы кэш срабатывал чаще.</p><p><b>Гарантированный</b> — Personal Computer сам кладёт разговор в кэш Google на 10 минут и продлевает его: скидка на каждом шаге, но хранение оплачивается по часам. Выгоден в длинных задачах. Gemini 4 так не умеет — у неё только автоматический.</p>'],
+    gtier: ['Скорость', '<p><b>Обычная</b> — как у Google по умолчанию.</p><p><b>Экономная (Flex)</b> — вдвое дешевле, но ответ может идти дольше: Google обрабатывает запрос, когда есть свободные мощности.</p><p><b>Быстрая (Priority)</b> — в 1,8 раза дороже, зато без очереди.</p><p>Экономная и быстрая — только для платного уровня Google.</p>'],
+    glim: ['Мои лимиты', '<p>Знаешь лимиты своего проекта (aistudio.google.com/rate-limit)? Впиши их для выбранной модели — Personal Computer покажет, сколько осталось, и сам подождёт, а не упрётся в лимит в минуту.</p><p>Пусто — лимиты узнаются из ответов Google.</p>'],
+    gmedia: ['Качество картинок', '<p>Сколько токенов тратить на картинки и PDF. <b>Низкое</b> — дешевле и быстрее, хватает для скриншотов с крупным текстом. <b>Высокое</b> — мелкий текст и детали. По умолчанию — как решит Google.</p>'],
+    gsafe: ['Фильтры Google', '<p>Google проверяет ответы и может оборвать их, если сочтёт спорными (медицина, оружие, грубость…). Выключи — и такие ответы будут доходить до конца.</p><p>Совсем запрещённое Google блокирует всегда — это не отключается.</p>'],
+  }[k];
+  return H ? { t: H[0], h: H[1] } : helpOf4(k);
+};
 /* ---------- Окно выбора модели ----------
    Вместо выпадающего списка под полем — окно: поиск, фильтры («бесплатные», «картинки», «размышляют»), группы по владельцу
    (meta/…, anthropic/…), у каждой модели — имя, id и пометки; клавиатура: ↑ ↓ Enter Esc. Одно окно на всё: поле «Модель» у
@@ -1833,7 +2020,7 @@ function mpBadges(it) {
 }
 /* модели поля «Модель» — из ответа сервера: у Kiro, Antigravity, Z Code, Qwen, DeepSeek API, NVIDIA и Coarena есть умения, у остальных — одни id */
 function mpMainItems() {
-  const b = $('#c-base').value, info = isNv(b) ? nvInfo : isDa(b) ? daInfo : isCo(b) ? coInfo : webOf(b) ? qwInfo : {};
+  const b = $('#c-base').value, info = isGm(b) ? gmInfo : isNv(b) ? nvInfo : isDa(b) ? daInfo : isCo(b) ? coInfo : webOf(b) ? qwInfo : {};
   return mdl.map(id => {
     const m = info[id] || {}, k = id.indexOf('/');
     return { id, name: m.name || id, group: m.by || (k > 0 ? id.slice(0, k) : ''), free: m.free === true || m.rate === 0 || isFree(id), img: !!(m.img || m.vision),

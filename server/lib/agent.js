@@ -22,6 +22,7 @@ import * as OCC from './occli.js';
 import * as OC from './opencode.js';
 import * as DSA from './dsapi.js';
 import * as NV from './nvidia.js';
+import * as GM from './gemini.js';
 import { deviceId as dsDeviceId } from './webcheck.js';
 /* веб-чаты по токену аккаунта (Qwen, DeepSeek): свой протокол, история живёт на сайте, файлы уходят туда целиком */
 const isWeb = base => isQwen(base) || isDeepSeek(base);
@@ -142,6 +143,8 @@ const actionText = a => typeof a === 'string' ? a.replace(/\s+/g, ' ').trim().sl
 const tailLine = out => (String(out).split('\n').map(l => l.trim()).filter(l => l && !/^\[(код выхода|таймаут|прервано)/.test(l)).pop() || '').slice(0, 200);
 /* чьи размышления лежат в истории: провайдер и модель (сменили модель — старые размышления ей не передаём) */
 const rsKey = S => String(S.base || '').trim().replace(/\/+$/, '') + '|' + S.model;
+/* настройки Google (Gemini API) активного провайдера: встроенные инструменты, кэш, скорость, свои лимиты (provs[адрес].gm) */
+export const gmOpts = S => GM.optsOf((S.provs || {})[String(S.base || '').trim().replace(/\/+$/, '')]?.gm);
 const argsOk = s => { try { const a = JSON.parse(s); return !!a && typeof a === 'object' && !Array.isArray(a); } catch { return false; } };
 const sleep = (ms, sig) => new Promise(ok => { const t = setTimeout(ok, ms); sig?.addEventListener('abort', () => { clearTimeout(t); ok(); }, { once: true }); });
 const abortErr = () => Object.assign(new Error('остановлено'), { name: 'AbortError' });
@@ -223,7 +226,7 @@ export function noteCtx(base, list) {
 export function ctxWindow(S) {
   const m = S.model, b = String(S.base || '').trim().replace(/\/+$/, '');
   const info = KR.isKiro(b) ? KR.modelInfo(m) : AG.isAntigravity(b) ? AG.modelInfo(m) : OC.isOpencode(b) ? OC.catInfo(m) || OC.modelInfo(m) : ZC.isZcode(b) ? ZC.modelInfo(m)
-    : NV.isNvidia(b) ? NV.modelInfo(m) : DSA.isDsApi(b) ? DSA.modelInfo(m) : CO.isCoarena(b) ? CO.modelInfo(m) : null;
+    : NV.isNvidia(b) ? NV.modelInfo(m) : DSA.isDsApi(b) ? DSA.modelInfo(m) : GM.isGemini(b) ? GM.modelInfo(m) : CO.isCoarena(b) ? CO.modelInfo(m) : null;
   const mine = +(S.ctxWin || {})[b + '|' + m];
   if (mine > 0) return { n: Math.round(mine), src: 'user' };
   const n = Math.round(+info?.ctx || CTXLEN.get(b + '|' + m) || 0);
@@ -511,6 +514,12 @@ export class Chat extends EventEmitter {
         if (t && !m.named && !m.del) { Object.assign(m, { title: t, named: 1 }); this.metaChanged(); }
         return;
       }
+      /* Google (Gemini API): самая дешёвая быстрая модель (Flash-Lite), без размышлений — название почти бесплатно */
+      if (GM.isGemini(S.base)) {
+        const t = cleanTitle(await GM.ask({ key: S.key, model: S.model, prompt: TITLE_SYS + '\n\n' + text, opts: gmOpts(S), signal: AbortSignal.timeout(90000) }));
+        if (t && !m.named && !m.del) { Object.assign(m, { title: t, named: 1 }); this.metaChanged(); }
+        return;
+      }
       /* OpenCode: тот же модель и тот же API, без размышления — название короткое */
       if (OC.isOpencode(S.base)) {
         const t = cleanTitle(await OC.ask({ token: await this.ocKey(), auth: this.settings().ocAuth, model: S.model, prompt: TITLE_SYS + '\n\n' + text, signal: AbortSignal.timeout(90000) }));
@@ -580,7 +589,7 @@ export class Chat extends EventEmitter {
      Окно «Сводка» (долгое нажатие на компьютер) показывает, сколько потрачено и куда ушло окно. Всё лежит в разговоре и живёт с ним:
      st — итоги за всё время, steps — последние 300 шагов (вызовов модели) с токенами, cx — что занимает окно в каждом запросе
      (подсказка и инструменты). Точные числа — из usage ответа; провайдер его не прислал — оценка по размеру текста (x < 2) */
-  meter({ t, ms, use, used, cache, finish, text, calls, think, sys, tools, X, ctx }) {
+  meter({ t, ms, use, used, cache, finish, text, calls, think, sys, tools, X, ctx, usd, saved }) {
     const v = this.doc.v, st = v.st ||= newStat();
     const outE = tokens([text || '', calls.map(c => c.function)]), thE = think ? tokens(think) : 0;
     let inn, out, rs = 0, hit = 0, ck = 0, x = 2;
@@ -595,8 +604,10 @@ export class Chat extends EventEmitter {
     st.in += inn; st.out += out; st.rs += rs; st.ms += ms; st.t0 ||= t;
     if (ck) { st.cin += inn; st.hit += hit; }
     if (x < 2) st.est++;
+    /* стоимость (там, где провайдер её знает: Google) — в долларах, и сколько из неё сэкономил кэш */
+    if (Number.isFinite(usd)) { st.usd = (st.usd || 0) + usd; st.saved = (st.saved || 0) + (+saved || 0); }
     const S = v.steps ||= [];
-    S.push({ n, t, ms, in: inn, out, ...(rs ? { rs } : {}), ...(re ? { re } : {}), ...(ck ? { hit } : {}), ctx, x, ...(finish ? { fin: String(finish).slice(0, 30) } : {}), seq: v.seq, ...(text ? { say: oneLine(text, 200) } : {}), tc: calls.length });
+    S.push({ n, t, ms, in: inn, out, ...(Number.isFinite(usd) ? { usd: Math.round(usd * 1e6) / 1e6 } : {}), ...(rs ? { rs } : {}), ...(re ? { re } : {}), ...(ck ? { hit } : {}), ctx, x, ...(finish ? { fin: String(finish).slice(0, 30) } : {}), seq: v.seq, ...(text ? { say: oneLine(text, 200) } : {}), tc: calls.length });
     if (S.length > 300) S.splice(0, S.length - 300);
     /* постоянная часть окна: системная подсказка, схемы инструментов (встроенные, MCP, навыки) и подсказки о них */
     const pr = X.prompt ? tokens(X.prompt) : 0, sk = X.skillsPrompt ? tokens(X.skillsPrompt) : 0, cx = { sys: Math.max(0, tokens(sys) - pr), tool: 0, mcp: Math.max(0, pr - sk), skill: sk };
@@ -679,9 +690,21 @@ export class Chat extends EventEmitter {
       run: running ? { t: v.run?.t || 0, steps: v.run?.steps || 0, origin: v.run?.origin || '', ...(this.subNow ? { sub: this.subNow } : {}), act } : null,
       win, ctx: { total, exact, known: !!cx, ...(sp.pend ? { pend: Math.round(sp.pend * k) } : {}), ...(win.n ? { free: Math.max(0, win.n - total) } : {}) },
       parts: fit, top: sp.top.map(x => ({ ...x, n: Math.round(x.n * k) })), curve: steps.slice(-100).map(s => ({ n: s.n, t: s.t, ctx: s.ctx })),
-      tot: st ? { calls: st.calls, in: st.in, out: st.out, rs: st.rs, hit: st.hit, cin: st.cin, est: st.est, ms: st.ms, t0: st.t0, ...(st.sub ? { sub: st.sub } : {}) } : null,
+      tot: st ? { calls: st.calls, in: st.in, out: st.out, rs: st.rs, hit: st.hit, cin: st.cin, est: st.est, ms: st.ms, t0: st.t0, ...(st.sub ? { sub: st.sub } : {}), ...(st.usd != null ? { usd: st.usd, saved: st.saved || 0 } : {}) } : null,
+      quota: own ? this.limView() : null,
       by: Object.entries(by).map(([name, r]) => ({ name, ...r })).sort((a, b) => b.tok - a.tok || b.n - a.n),
       tasks, thN: th.length, lim: S.stepLimit !== false ? { steps: S.maxSteps, done: running ? (v.run?.steps || 0) - (v.run?.base || 0) : 0 } : null };
+  }
+  /* лимиты модели для сводки: Google — свой счёт запросов и токенов против потолков (из 429 или из настроек),
+     Antigravity — сколько осталось от лимита модели. null — провайдер лимитов не сообщает */
+  limView() {
+    const S = this.settings();
+    if (GM.isGemini(S.base) && S.key) {
+      const o = gmOpts(S), info = GM.modelInfo(S.model), L = GM.limits(S.key, S.model, o.lim[S.model]);
+      return L ? { kind: 'gm', model: info?.name || S.model, ...L, free: info?.free ?? null, speed: o.tier, price: GM.priceOf(info, { tier: o.tier }) } : null;
+    }
+    if (AG.isAntigravity(S.base)) { const m = AG.modelInfo(S.model); return m && m.q != null ? { kind: 'frac', model: m.name || S.model, left: m.q, reset: m.reset || 0 } : null; }
+    return null;
   }
   /* размер окна модели, который пользователь задал сам (сводка → «задать»); n = 0 — снова брать у провайдера */
   setWindow(n) {
@@ -744,10 +767,10 @@ export class Chat extends EventEmitter {
   /* H — чья история (по умолчанию — активного чата); o.stat — для сводки: вложения не читаем с диска, а оцениваем их по размеру файла (m._att, токены) */
   wire(o = {}, H = this.doc.v.hist) {
     const S = this.settings(), co = CO.isCoarena(S.base), ag = AG.isAntigravity(S.base) || ZC.isZcode(S.base) || OC.isOpencode(S.base), key = rsKey(S);
-    const da = DSA.isDsApi(S.base), daBase = String(S.base || '').trim().replace(/\/+$/, '') + '|', nv = NV.isNvidia(S.base);
+    const da = DSA.isDsApi(S.base), daBase = String(S.base || '').trim().replace(/\/+$/, '') + '|', nv = NV.isNvidia(S.base), gm = GM.isGemini(S.base);
     /* модель DeepSeek только для текста (V4 Pro) — картинки и PDF не шлём: они лежат в inbox/, агент откроет их инструментами.
        NVIDIA: картинки — только моделям со зрением, PDF не принимает ни одна (файл лежит в inbox/, агент прочтёт его сам) */
-    const lvl = S.vis === false || ((da && DSA.modelInfo(S.model)?.img === false) || (nv && !NV.modelInfo(S.model)?.img)) ? 2 : nv ? Math.max(1, this.noVis) : this.noVis;
+    const lvl = S.vis === false || ((da && DSA.modelInfo(S.model)?.img === false) || (nv && !NV.modelInfo(S.model)?.img) || (gm && GM.modelInfo(S.model)?.img === false)) ? 2 : nv ? Math.max(1, this.noVis) : this.noVis;
     const rec = new Set(H.map((m, i) => m._pf ? i : -1).filter(i => i >= 0).slice(-3));
     const us = H.map((m, i) => m.role === 'user' ? i : -1).filter(i => i >= 0), k = winStart(us.length), from = k ? us[k] : 0;
     const out = [];
@@ -756,6 +779,8 @@ export class Chat extends EventEmitter {
       /* размышления модели (Coarena, Antigravity, Z Code): возвращаем их той же модели того же провайдера — без них
          думающая модель теряет нить между вызовами инструментов, а чужой модели они ни к чему */
       if (_rs && (co || ag) && _rs.b === key) Object.assign(m, _rs.f);
+      /* Google (Gemini API): ход той же модели — дословно, с подписями размышлений и вызовами инструментов Google (m.gm, см. gemini.contentsOf) */
+      if (_rs && gm && _rs.b === key && _rs.f?.gm) m.gm = _rs.f.gm;
       /* NVIDIA: размышления той же модели — ей обратно (Step, GLM, Kimi, DeepSeek читают их и не теряют нить между инструментами) */
       if (_rs && nv && o.nvRs !== false && _rs.b === key && typeof _rs.f?.reasoning_content === 'string') m.reasoning_content = _rs.f.reasoning_content;
       /* DeepSeek API: в запросе с инструментами размышления ВСЕХ прошлых ответов модели возвращаются ей (иначе 400) —
@@ -1008,7 +1033,7 @@ export class Chat extends EventEmitter {
     const ctx = { X, names };
     const sys = await until(this.system(names, X.prompt, offB), sig); chk();
     const t0 = Date.now();
-    const { text, calls, used, cache, qw, ds, rs, think, use, finish, occ } = await until(this.callModel(sys, tools, sig), sig); chk();
+    const { text, calls, used, cache, qw, ds, rs, think, use, finish, occ, usd, saved } = await until(this.callModel(sys, tools, sig), sig); chk();
     const ms = Date.now() - t0;
     /* субагент после лимита шагов: только отчёт — вызовы инструментов не выполняем */
     if (this.noTools) calls.splice(0);
@@ -1023,7 +1048,7 @@ export class Chat extends EventEmitter {
     this.emit('ctx', this.doc.v.ctx, this.doc.v.cache || null);
     this.partial = '';
     /* учёт шага: токены, время, постоянная часть окна — для сводки */
-    const n = this.meter({ t: t0, ms, use, used, cache, finish, text, calls, think, sys, tools, X, ctx: this.doc.v.ctx });
+    const n = this.meter({ t: t0, ms, use, used, cache, finish, text, calls, think, sys, tools, X, ctx: this.doc.v.ctx, usd, saved });
     /* размышления в чат не попадают: чат — только разговор, а что делает модель, и так видно по облачку компьютера.
        Они лежат отдельно (th) — их открывает долгое нажатие на компьютер (там же — токены, шаги и инструменты) */
     if (think) this.thought(think, calls, said, n, this.doc.v.steps.at(-1)?.rs);
@@ -1086,6 +1111,7 @@ export class Chat extends EventEmitter {
       if (NV.isNvidia(this.settings().base) && !NV.modelInfo(this.settings().model)?.img) return 'Ошибка: эта модель NVIDIA (' + this.settings().model + ') работает только с текстом — смотреть картинку нечем. Опиши файл по метаданным (run_command: file, identify) или скажи пользователю, что картинки видят модели со зрением (в настройках → Модель они помечены «картинки»).';
       if (DSA.isDsApi(this.settings().base) && DSA.modelInfo(this.settings().model)?.img === false) return 'Ошибка: эта модель DeepSeek (' + this.settings().model + ') работает только с текстом — смотреть картинку нечем. Опиши файл по метаданным (run_command: file, identify) или скажи пользователю, что картинки видит модель deepseek-flash (настройки → Модель).';
       if (OC.isOpencode(this.settings().base) && OC.catInfo(this.settings().model)?.img === false) return 'Ошибка: эта модель OpenCode (' + this.settings().model + ') работает только с текстом — смотреть картинку нечем. Опиши файл по метаданным (run_command: file, identify) или скажи пользователю, что картинки видят модели, помеченные в настройках → Модель «картинки» (Claude, GPT, Gemini и другие).';
+      if (GM.isGemini(this.settings().base) && GM.modelInfo(this.settings().model)?.img === false) return 'Ошибка: эта модель Google (' + this.settings().model + ') работает только с текстом — смотреть картинку нечем. Опиши файл по метаданным (run_command: file, identify) или скажи пользователю выбрать модель Gemini.';
       if (AG.isAntigravity(this.settings().base) && AG.modelInfo(this.settings().model)?.img === false) return 'Ошибка: эта модель Antigravity не видит картинки — смотреть нечем. Опиши файл по метаданным (run_command: file, identify) или скажи пользователю, что для картинок нужна модель Gemini или Claude.';
       if (!isWeb(this.settings().base) && (this.settings().vis === false || this.noVis >= 2)) return 'Ошибка: эта модель не видит картинки (или зрение выключено в настройках) — смотреть нечем. Опиши файл по метаданным (run_command: file, identify) или скажи пользователю, что нужна модель со зрением.';
       if (!String(a.path || '').trim()) return 'Ошибка: нет параметра path';
@@ -1247,6 +1273,15 @@ export class Chat extends EventEmitter {
           await this.waitCheck(e, sig);
         }
       }
+    }
+    /* Google (Gemini API): родной generateContent — подписи размышлений, кэш, встроенные инструменты Google, учёт лимитов
+       (gemini.js). Заметки (жду лимит, Google перегружен) — в журнал; работа поиска и запуска кода Google — строками журнала */
+    if (GM.isGemini(S.base)) {
+      this.partial = '';
+      return await GM.turn({ key: S.key, model: S.model, sys, tools, msgs: this.wire(), think: S.think !== false, effort: S.effort, opts: gmOpts(S),
+        conv: this.u.id + ':' + this.cid, signal: sig, onText: d => { this.partial += d; this.emit('delta', d, this.cid); },
+        onNote: t => { if (!sig.aborted) this.push({ kind: 'note', text: t }); },
+        onTool: t => this.push({ kind: 'tool', name: t.name, label: t.label, hint: t.hint || '', ...(t.tail ? { tail: t.tail } : {}), state: t.ok ? 'ok' : 'bad' }) });
     }
     /* Kiro (kiro.dev): свой API (как у Kiro IDE) с родными инструментами; доступ живёт час — обновляем заранее,
        а если Kiro всё-таки сказал «доступ истёк» — обновляем и повторяем, пока пользователь ничего не увидел */
