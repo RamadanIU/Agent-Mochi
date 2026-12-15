@@ -7,7 +7,7 @@ import http from 'node:http';
 import { startPersonalComputer, registered } from './helpers.js';
 import * as GM from '../lib/gemini.js';
 
-const KEY = 'AIza' + 'Sy' + 'b1c2d3e4f5'.repeat(3) + 'xyz', BAD = 'AIza' + 'Sy' + '0'.repeat(33);
+const KEY = 'AIza' + 'Sy' + 'b1c2d3e4f5'.repeat(3) + 'xyz', KEY2 = 'AIza' + 'Sy' + 'k9j8h7g6f5'.repeat(3) + 'zz2', BAD = 'AIza' + 'Sy' + '0'.repeat(33);
 const MODELS = [
   { name: 'models/gemini-4-hydrogen', displayName: 'Gemini 4 Hydrogen', inputTokenLimit: 1048576, outputTokenLimit: 65536, supportedGenerationMethods: ['generateContent', 'countTokens', 'createCachedContent'], thinking: true },
   { name: 'models/gemini-3.6-flash', displayName: 'Gemini 3.6 Flash', inputTokenLimit: 1048576, outputTokenLimit: 65536, supportedGenerationMethods: ['generateContent', 'countTokens', 'createCachedContent'], thinking: true },
@@ -27,7 +27,7 @@ before(async () => {
     let b = ''; for await (const c of q) b += c;
     const json = (st, j) => { s.writeHead(st, { 'content-type': 'application/json' }); s.end(JSON.stringify(j)); };
     const key = q.headers['x-goog-api-key'];
-    if (key !== KEY) return json(400, { error: { code: 400, message: 'API key not valid. Please pass a valid API key.', status: 'INVALID_ARGUMENT', details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'API_KEY_INVALID', domain: 'googleapis.com' }] } });
+    if (key !== KEY && key !== KEY2) return json(400, { error: { code: 400, message: 'API key not valid. Please pass a valid API key.', status: 'INVALID_ARGUMENT', details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'API_KEY_INVALID', domain: 'googleapis.com' }] } });
     const u = new URL(q.url, 'http://x');
     assert.ok(u.pathname.startsWith('/v1beta/'), 'всё — в v1beta: ' + u.pathname);
     u.pathname = u.pathname.slice(7);
@@ -42,7 +42,7 @@ before(async () => {
     const body = JSON.parse(b || '{}'), model = decodeURIComponent(mm[1]);
     /* название чата — короткий запрос без инструментов: в gen сценария не попадает */
     const title = !body.tools && !body.cachedContent && /назван|заголов|title/i.test(JSON.stringify(body.contents).slice(0, 4000)) && JSON.stringify(body).length < 6000;
-    if (!title) gen.push({ model, body });
+    if (!title) gen.push({ model, body, key });
     /* как настоящий Google: вызов функции из истории — с той же подписью, что выдали */
     for (const c of body.contents || []) for (const p of c.parts || []) if (p.functionCall?.id && sigs.has(p.functionCall.id) && p.thoughtSignature !== sigs.get(p.functionCall.id))
       return json(400, { error: { code: 400, message: 'Function call is missing a thought_signature in functionCall parts.', status: 'INVALID_ARGUMENT' } });
@@ -284,4 +284,41 @@ test('API /v1: google/модель — через Google, уровень раз�
   r = await v1('/chat/completions', { model: 'google/gemini-4-hydrogen', reasoning_effort: 'low', tools, messages: [{ role: 'user', content: 'Погода?' }, j.choices[0].message, { role: 'tool', tool_call_id: call.id, content: '{"t":20}' }] });
   assert.equal(r.status, 200, await r.clone().text());
   assert.match((await r.json()).choices[0].message.content, /Солнечно/);
+});
+
+test('запасные ключи: в браузер — только хвост; основной упёрся в сутки — шаг идёт через запасной, дальше сразу через него', async () => {
+  const c = await registered(m, 'gm7');
+  let r = await c.json('/api/settings', { base, key: KEY, model: 'gemini-2.5-flash-lite', think: true, gmKeys: ['GEMINI_API_KEY=' + KEY2, 'мусор', KEY] }, 'PUT');
+  assert.equal(r.status, 200, JSON.stringify(r.j));
+  const p = r.j.provs.find(x => x.base === base);
+  assert.deepEqual(p.keys.map(k => k.tail), [KEY2.slice(-4)], 'только запасной, без мусора и без основного');
+  assert.ok(!JSON.stringify(r.j).includes(KEY2), 'сам ключ в браузер не уходит');
+  /* сохранили без gmKeys — запасные на месте; список по id — тот же ключ */
+  r = await c.json('/api/settings', { think: true }, 'PUT');
+  assert.equal(r.j.provs.find(x => x.base === base).keys.length, 1);
+  r = await c.json('/api/settings', { gmKeys: [p.keys[0].id] }, 'PUT');
+  assert.equal(r.j.provs.find(x => x.base === base).keys[0].id, p.keys[0].id);
+
+  gen.length = 0;
+  const day = { err: 429, j: { error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'You exceeded your current quota.', details: [
+    { '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier', quotaDimensions: { model: 'gemini-2.5-flash-lite' }, quotaValue: '20' }] }] } } };
+  script = [day, { text: 'Через запасной' }];
+  const evs = await ask(c, 'вопрос', 'Через запасной');
+  assert.deepEqual(gen.map(g => g.key), [KEY, KEY2]);
+  assert.ok(logOf(evs).some(x => x.kind === 'note' && /переключаюсь на запасной ключ 1/.test(x.text)), JSON.stringify(logOf(evs).filter(x => x.kind === 'note')));
+  /* основной исчерпал сутки — следующий шаг сразу через запасной, без лишнего 429 */
+  script = [{ text: 'Снова запасной' }];
+  await ask(c, 'ещё', 'Снова запасной');
+  assert.equal(gen.at(-1).key, KEY2);
+  assert.equal(gen.length, 3);
+  /* проверка в настройках: оба ключа и что с ними */
+  r = await c.json('/api/models', { base });
+  assert.equal(r.j.keys.length, 2);
+  assert.ok(r.j.keys[0].main && r.j.keys[0].limits.find(x => x.id === 'gemini-2.5-flash-lite').stop > Date.now());
+  assert.ok(!r.j.keys[1].err && r.j.keys[1].limits.find(x => x.id === 'gemini-2.5-flash-lite').day.used >= 2);
+  const ins = (await c.json('/api/chat/insight', undefined, 'GET')).j;
+  assert.equal(ins.quota.keyNo, 1); assert.equal(ins.quota.keys, 2);
+  /* убрали запасные — пусто */
+  r = await c.json('/api/settings', { gmKeys: [] }, 'PUT');
+  assert.equal(r.j.provs.find(x => x.base === base).keys, undefined);
 });

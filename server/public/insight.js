@@ -487,7 +487,7 @@ function quotaHTML(d) {
   const stop = Q.stop > now ? `<p class="ins-fn"><b>Google остановил запросы</b> до ${esc(when(Q.stop))} — лимит исчерпан.</p>` : '';
   const tier = { free: 'Free', t1: 'Tier 1', t2: 'Tier 2', t3: 'Tier 3', paid: 'платный' }[Q.tier] || '';
   const speed = { flex: 'экономная скорость', priority: 'быстрая скорость' }[Q.speed] || '';
-  return `<section class="ins-c"><header class="ins-h"><span>Лимиты Google</span><em>${esc([Q.model, tier, speed].filter(Boolean).join(' · '))}</em></header>${stop}
+  return `<section class="ins-c"><header class="ins-h"><span>Лимиты Google</span><em>${esc([Q.model, Q.keys ? (Q.keyNo ? 'запасной ключ ' + Q.keyNo : 'основной ключ') : '', tier, speed].filter(Boolean).join(' · '))}</em></header>${stop}
 <ul class="ins-tr">
 ${row('Запросы в минуту', Q.rpm.used, Q.rpm.lim, n, Q.rpm.lim > 0 && Q.rpm.used >= Q.rpm.lim ? freeIn : '')}
 ${row('Токены в минуту', Q.tpm.used, Q.tpm.lim, k)}

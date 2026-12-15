@@ -145,6 +145,8 @@ const tailLine = out => (String(out).split('\n').map(l => l.trim()).filter(l => 
 const rsKey = S => String(S.base || '').trim().replace(/\/+$/, '') + '|' + S.model;
 /* настройки Google (Gemini API) активного провайдера: встроенные инструменты, кэш, скорость, свои лимиты (provs[адрес].gm) */
 export const gmOpts = S => GM.optsOf((S.provs || {})[String(S.base || '').trim().replace(/\/+$/, '')]?.gm);
+/* Google: запасные ключи провайдера (основной — S.key) */
+export const gmKeys = S => (S.provs || {})[String(S.base || '').trim().replace(/\/+$/, '')]?.keys2 || [];
 const argsOk = s => { try { const a = JSON.parse(s); return !!a && typeof a === 'object' && !Array.isArray(a); } catch { return false; } };
 const sleep = (ms, sig) => new Promise(ok => { const t = setTimeout(ok, ms); sig?.addEventListener('abort', () => { clearTimeout(t); ok(); }, { once: true }); });
 const abortErr = () => Object.assign(new Error('остановлено'), { name: 'AbortError' });
@@ -516,7 +518,7 @@ export class Chat extends EventEmitter {
       }
       /* Google (Gemini API): самая дешёвая быстрая модель (Flash-Lite), без размышлений — название почти бесплатно */
       if (GM.isGemini(S.base)) {
-        const t = cleanTitle(await GM.ask({ key: S.key, model: S.model, prompt: TITLE_SYS + '\n\n' + text, opts: gmOpts(S), signal: AbortSignal.timeout(90000) }));
+        const t = cleanTitle(await GM.ask({ key: S.key, keys: gmKeys(S), model: S.model, prompt: TITLE_SYS + '\n\n' + text, opts: gmOpts(S), signal: AbortSignal.timeout(90000) }));
         if (t && !m.named && !m.del) { Object.assign(m, { title: t, named: 1 }); this.metaChanged(); }
         return;
       }
@@ -700,8 +702,9 @@ export class Chat extends EventEmitter {
   limView() {
     const S = this.settings();
     if (GM.isGemini(S.base) && S.key) {
-      const o = gmOpts(S), info = GM.modelInfo(S.model), L = GM.limits(S.key, S.model, o.lim[S.model]);
-      return L ? { kind: 'gm', model: info?.name || S.model, ...L, free: info?.free ?? null, speed: o.tier, price: GM.priceOf(info, { tier: o.tier }) } : null;
+      /* лимиты того ключа, с которым пойдёт следующий шаг (основной или запасной) */
+      const o = gmOpts(S), info = GM.modelInfo(S.model), K = GM.keysOf(S.key, gmKeys(S)), k = GM.pickKey(K, S.model, o.lim[S.model] || {}), L = GM.limits(k, S.model, o.lim[S.model]);
+      return L ? { kind: 'gm', model: info?.name || S.model, ...L, free: info?.free ?? null, speed: o.tier, price: GM.priceOf(info, { tier: o.tier }), ...(K.length > 1 ? { keys: K.length, keyNo: K.indexOf(k) } : {}) } : null;
     }
     if (AG.isAntigravity(S.base)) { const m = AG.modelInfo(S.model); return m && m.q != null ? { kind: 'frac', model: m.name || S.model, left: m.q, reset: m.reset || 0 } : null; }
     return null;
@@ -1278,7 +1281,7 @@ export class Chat extends EventEmitter {
        (gemini.js). Заметки (жду лимит, Google перегружен) — в журнал; работа поиска и запуска кода Google — строками журнала */
     if (GM.isGemini(S.base)) {
       this.partial = '';
-      return await GM.turn({ key: S.key, model: S.model, sys, tools, msgs: this.wire(), think: S.think !== false, effort: S.effort, opts: gmOpts(S),
+      return await GM.turn({ key: S.key, keys: gmKeys(S), model: S.model, sys, tools, msgs: this.wire(), think: S.think !== false, effort: S.effort, opts: gmOpts(S),
         conv: this.u.id + ':' + this.cid, signal: sig, onText: d => { this.partial += d; this.emit('delta', d, this.cid); },
         onNote: t => { if (!sig.aborted) this.push({ kind: 'note', text: t }); },
         onTool: t => this.push({ kind: 'tool', name: t.name, label: t.label, hint: t.hint || '', ...(t.tail ? { tail: t.tail } : {}), state: t.ok ? 'ok' : 'bad' }) });

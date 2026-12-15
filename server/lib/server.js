@@ -230,7 +230,9 @@ const pubSettings = c => {
     ocCli: OCC.available(),
     zcLogin: zcAuth ? { how: zcAuth.how || '', email: zcAuth.email || '', site: zcAuth.site || '' } : null,
     ...pausePub(provsOf(S)[normBase(S.base || DEF_SETTINGS.base)]), maxPause: MAX_PAUSE,
-    provs: Object.entries(provsOf(S)).map(([base, p]) => ({ base, model: p.model || '', hasKey: !!p.key, ...(p.pause || p.pauseSec ? pausePub(p) : {}), ...(p.gm ? { gm: p.gm } : {}) })) };
+    provs: Object.entries(provsOf(S)).map(([base, p]) => ({ base, model: p.model || '', hasKey: !!p.key, ...(p.pause || p.pauseSec ? pausePub(p) : {}), ...(p.gm ? { gm: p.gm } : {}),
+      /* запасные ключи — только id и последние 4 знака: сами ключи в браузер не уходят */
+      ...(Array.isArray(p.keys2) && p.keys2.length ? { keys: p.keys2.map(k => ({ id: GM.kh(k), tail: k.slice(-4) })) } : {}) })) };
 };
 function putSettings(c, b) {
   const s = c.set.v, steps = b.maxSteps === undefined ? undefined : Math.round(+b.maxSteps);
@@ -295,6 +297,18 @@ function putSettings(c, b) {
     /* Google: инструменты Google, кэш, скорость, свои лимиты — у провайдера (только отличия от умолчаний) */
     const gm = b.gm !== undefined && GM.isGemini(cur) ? GM.saveOpts(b.gm) : pv.gm;
     if (gm && Object.keys(gm).length) P[cur].gm = gm;
+    /* Google: запасные ключи — по порядку; уже сохранённый приходит своим id (хешем), новый — текстом ключа */
+    let k2 = pv.keys2;
+    if (Array.isArray(b.gmKeys) && GM.isGemini(cur)) {
+      const old = Array.isArray(pv.keys2) ? pv.keys2 : [];
+      k2 = [];
+      for (const x of b.gmKeys.slice(0, 20)) {
+        const t = String(x ?? '').trim(), k = old.find(o => GM.kh(o) === t) || GM.parseKey(t);
+        if (k.length >= 20 && /^[\x21-\x7e]+$/.test(k) && k !== P[cur].key && !k2.includes(k)) k2.push(k);
+      }
+      k2 = k2.slice(0, 10);
+    }
+    if (Array.isArray(k2) && k2.length) P[cur].keys2 = k2.filter(k => k !== P[cur].key);
     if (!P[cur].pause) delete P[cur].pause;
     const ks = Object.keys(P); while (ks.length > MAX_PROVS) delete P[ks.shift()];
   }
@@ -381,7 +395,7 @@ async function models(c, b) {
   /* Google (Gemini API): модели по ключу (models.list — что умеют, контекст), цены, свои счётчики лимитов на модель
      (Google остаток не сообщает) и когда сбросятся сутки. Ключ из поля — как вставили (AIza…, GEMINI_API_KEY=…) */
   if (GM.isGemini(base)) {
-    try { return await GM.check(String(b.key || '').trim() ? GM.parseKey(b.key) : key, provsOf(S)[base]?.gm); }
+    try { return await GM.check(String(b.key || '').trim() ? GM.parseKey(b.key) : key, provsOf(S)[base]?.gm, provsOf(S)[base]?.keys2); }
     catch (e) { throw new HttpErr(e.status === 401 || e.status === 403 ? e.status : e.status === 429 ? 429 : 502, e.human || e.message || 'Google не отвечает', { human: true, ...(e.status ? { upstream: e.status } : {}) }); }
   }
   /* Coarena: модели с уровнями размышления — из открытого каталога, ключ и остаток дневного лимита — по /limits */
