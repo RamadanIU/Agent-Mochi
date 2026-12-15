@@ -868,6 +868,7 @@ $('#c-forget').onclick = async () => {
 $('#c-save').onclick = async () => {
   const st = readSteps(); if (!st) return;
   cfg.tts = $('#c-tts').checked; cfg.sfx = $('#c-sfx').checked; cfg.room = $('#c-room').checked; cfg.vlang = $('#c-vlang').value;
+  cfg.stt = $('#c-stt').value; cfg.sttm = $('#c-sttm').value; cfg.slang = $('#c-slang').value; cfg.vocab = $('#c-vocab').value.trim().slice(0, 20000);
   try { window.personalComputerRoom && personalComputerRoom.sndUI(); } catch (x) {}
   if (!cfg.tts && window.personalComputerStop) personalComputerStop();
   const body = { base: $('#c-base').value.trim(), model: $('#c-model').value.trim(), sys: $('#c-sys').value.trim(), vis: $('#c-vis').checked, think: $('#c-think').checked, ...st };
