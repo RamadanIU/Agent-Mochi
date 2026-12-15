@@ -36,6 +36,7 @@ import * as PX from './proxy.js';
 import { fsCmd, fsGet, fsUpload, agentInfo, runCmd } from './runner-client.js';
 import * as AK from './apikeys.js';
 import * as GM from './gemini.js';
+import * as STT from './stt.js';
 import * as TR from './tokenrouter.js';
 import { handleGateway, modelList } from './gateway.js';
 
@@ -123,7 +124,7 @@ const convId = c => typeof c === 'string' && /^[0-9a-f]{12}$/.test(c) ? c : unde
 let page = null;
 function loadPage() {
   const src = fs.readFileSync(path.join(CFG.web, 'index.html'), 'utf8')
-    .replace(/<\/body>(?![\s\S]*<\/body>)/, '<script src="srv/client.js"></script>\n<script src="srv/insight.js"></script>\n</body>');
+    .replace(/<\/body>(?![\s\S]*<\/body>)/, '<script src="srv/client.js"></script>\n<script src="srv/insight.js"></script>\n<script src="srv/voice.js"></script>\n</body>');
   const hashes = [...src.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => `'sha256-${crypto.createHash('sha256').update(m[1]).digest('base64')}'`);
   const csp = ["default-src 'self'", `script-src 'self' ${hashes.join(' ')}`, "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:", "font-src 'self' data:",
     "connect-src 'self'", "media-src 'self' data: blob:", "frame-src 'self'", "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'"].join('; ');
@@ -135,6 +136,8 @@ const STATIC = {
   '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'],
   '/srv/client.js': [path.join('server', 'public', 'client.js'), 'text/javascript; charset=utf-8'],
   '/srv/insight.js': [path.join('server', 'public', 'insight.js'), 'text/javascript; charset=utf-8'],
+  '/srv/voice.js': [path.join('server', 'public', 'voice.js'), 'text/javascript; charset=utf-8'],
+  '/srv/stt-worklet.js': [path.join('server', 'public', 'stt-worklet.js'), 'text/javascript; charset=utf-8'],
   '/theme-modern.css': [path.join('server', 'public', 'theme-modern.css'), 'text/css; charset=utf-8'],
   '/pet-modern.js': [path.join('server', 'public', 'pet-modern.js'), 'text/javascript; charset=utf-8'],
   '/srv/pdf-reader.mjs': [path.join('server', 'public', 'pdf-reader.mjs'), 'text/javascript; charset=utf-8'],
@@ -1092,7 +1095,9 @@ async function handle(req, res) {
     if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpErr(405, 'метод не разрешён');
     if (p === '/' || p === '/index.html') {
       if (!page || CFG.dev) loadPage();
-      return sendBuf(req, res, page, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', 'content-security-policy': page.csp, 'x-frame-options': 'DENY' });
+      /* голосовой ввод — WebSocket к этому же сайту: 'self' в connect-src его покрывает не во всех браузерах (Safari) */
+      const h = String(req.headers.host || ''), csp = /^[\w.-]+(:\d+)?$|^\[[\da-f:.]+\](:\d+)?$/i.test(h) ? page.csp.replace("connect-src 'self'", `connect-src 'self' wss://${h} ws://${h}`) : page.csp;
+      return sendBuf(req, res, page, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', 'content-security-policy': csp, 'x-frame-options': 'DENY' });
     }
     if (STATIC[p]) return await serveStatic(req, res, p);
     throw new HttpErr(404, 'не найдено');
@@ -1110,6 +1115,8 @@ async function handle(req, res) {
 function upgrade(req, socket, head) {
   const p = new URL(req.url, 'http://x').pathname;
   const u = userOf(req);
+  /* голосовой ввод (Gemini Live): только свой сайт и вошедший пользователь */
+  if (p === STT.STT_PATH && u && req.headers.origin && sameOrigin(req)) return STT.sttUpgrade(req, socket, head, u, () => getChat(u).settings());
   if (!p.startsWith(TERM_PREFIX + '/') || !u || !sameOrigin(req) || !req.headers.origin) {
     socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
     return;
