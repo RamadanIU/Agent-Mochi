@@ -18,6 +18,7 @@ const PRICING = () => ({
     row('openai/gpt-6.1-sol', ['openai', 'openai-response'], { model_ratio: 0.625, completion_ratio: 8, cache_ratio: 0.1 }),
     row('google/gemini-3.8-flash', ['gemini'], { model_ratio: 0.15, completion_ratio: 8.333333 }),
     row('deepseek/deepseek-v4.1-flash', ['openai', 'openai-response'], { model_ratio: 0.075, completion_ratio: 4, cache_ratio: 0.02 }),
+    row('deepseek/deepseek-v4.1-flash-1214', ['openai'], { model_ratio: 0.075, completion_ratio: 4 }),
     row('z-ai/glm-5.3-flash-free', ['openai'], { model_ratio: 0, completion_ratio: 1 }),
     row('qwen/qwen-4-max', ['openai'], { quota_type: 1, model_ratio: 0, model_price: 0.02 }),
     row('openai/gpt-image-2', ['image-generation'], { tags: 'Image' }),
@@ -174,6 +175,10 @@ test('разбор: адрес, ключ, каталог (форматы, цен
   const rl = T.fail(429, NA('当前分组上游负载已饱和，请稍后再试'), '', '', new Headers({ 'retry-after': '3' }));
   assert.ok(rl.retry); assert.equal(rl.waitMs, 3000);
   assert.ok(T.fail(502, NA('bad gateway')).retry);
+  /* поставщик за шлюзом ответил ошибкой (как в живом TokenRouter) — временно: ждём и повторяем, текст без «пробую снова» */
+  const up = T.fail(503, { error: { message: 'Service temporarily unavailable. Please try again later. (request id: 2026121519491535)', type: 'bad_response_status_code', code: 'bad_response_status_code' } }, '', 'anthropic/claude-sonnet-5.5');
+  assert.ok(up.retry && up.wait); assert.match(up.human, /Поставщик модели «anthropic\/claude-sonnet-5.5» за TokenRouter временно недоступен \(HTTP 503\)/);
+  assert.doesNotMatch(up.human, /пробую снова/); assert.match(up.why, /временно недоступен/);
 });
 
 test('API-ключ в настройках: без ключа — открытый каталог; неверный ключ; модели ключа, расход и остаток', async () => {
@@ -360,4 +365,47 @@ test('чат: ключ отозвали — так и говорим, без п�
   r = await c.json('/api/models', { base: TB });
   assert.equal(r.status, 200);
   assert.ok(r.j.needKey, 'ключ забыт — снова открытый каталог');
+});
+
+test('503 «Service temporarily unavailable» (bad_response_status_code): не застреваем — ждём, пишем в журнал и продолжаем', async () => {
+  const c = await registered(m, 'tr5');
+  await withKey(c, 'deepseek/deepseek-v4.1-flash');
+  await c.json('/api/models', { base: TB });
+  const down = { err: { error: { message: 'Service temporarily unavailable. Please try again later. (request id: 20261215X)', type: 'bad_response_status_code', param: '', code: 'bad_response_status_code' } }, status: 503 };
+  S.req.length = 0; S.script = [down, down, { text: 'Продолжаю работу' }];
+  const done = c.events(evs => logOf(evs).some(e => e.kind === 'assistant' && e.text === 'Продолжаю работу') || logOf(evs).some(e => e.kind === 'error'), 40000);
+  assert.equal((await c.json('/api/chat', { text: 'Продолжай' })).status, 200);
+  const L = logOf(await done);
+  assert.ok(!L.some(e => e.kind === 'error'), 'без карточки ошибки: ' + JSON.stringify(L.filter(e => e.kind === 'error')));
+  assert.ok(L.some(e => e.kind === 'assistant' && e.text === 'Продолжаю работу'));
+  const notes = L.filter(e => e.kind === 'note' && /TokenRouter/.test(e.text));
+  assert.equal(notes.length, 1, 'одна заметка, а не на каждую попытку');
+  assert.match(notes[0].text, /временно недоступен \(HTTP 503\) — жду и повторяю/);
+  assert.equal(S.req.length, 3);
+});
+
+test('сбой не проходит: честная ошибка — сколько ждали и что делать; та же модель через другой канал; «нет поставщика» — недолго', async () => {
+  const saved = T.WAITS.splice(0, T.WAITS.length, 20, 20, 20, 20);
+  try {
+    await T.models(KEY, { force: true });
+    const down = { err: { error: { message: 'Service temporarily unavailable.', type: 'bad_response_status_code', code: 'bad_response_status_code' } }, status: 503 };
+    S.req.length = 0; S.script = Array(10).fill(down);
+    const notes = [];
+    await assert.rejects(T.turn({ key: KEY, model: 'deepseek/deepseek-v4.1-flash', msgs: msg('x'), conv: 'd1', onNote: t => notes.push(t) }), e => {
+      assert.match(e.human, /временно недоступен \(HTTP 503\) — не прошло за 1 мин ожидания \(5 попыток\)/);
+      assert.match(e.human, /та же модель через другой канал: deepseek\/deepseek-v4.1-flash-1214\)/);
+      assert.ok(!e.retry); return true;
+    });
+    assert.equal(S.req.length, 5);
+    assert.equal(notes.length, 1, notes.join(' | '));
+    assert.match(notes[0], /жду и повторяю/);
+    /* нет свободного поставщика: три попытки, не пять минут */
+    S.req.length = 0; S.script = Array(10).fill({ err: NA('当前分组 default 下对于模型 x 无可用渠道', 'new_api_error', 'model_not_found'), status: 503 });
+    await assert.rejects(T.turn({ key: KEY, model: 'deepseek/deepseek-v4.1-flash', msgs: msg('x'), conv: 'd2' }), /нет свободного поставщика/);
+    assert.equal(S.req.length, 4);
+    /* название чата — не дольше пары попыток */
+    S.req.length = 0; S.script = Array(10).fill(down);
+    await assert.rejects(T.ask({ key: KEY, model: 'deepseek/deepseek-v4.1-flash', prompt: 'x' }));
+    assert.equal(S.req.length, 3);
+  } finally { T.WAITS.splice(0, T.WAITS.length, ...saved); S.script = []; }
 });

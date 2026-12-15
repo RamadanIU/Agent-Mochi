@@ -1352,7 +1352,8 @@ export class Chat extends EventEmitter {
       if (!S.key) throw Object.assign(new Error('нет API-ключа TokenRouter'), { status: 401, human: 'Вставь API-ключ TokenRouter: настройки → Модель → «TokenRouter». Ключ создаётся в консоли tokenrouter.com → API Keys.', detail: '' });
       this.partial = '';
       return await TR.turn({ key: S.key, model: S.model, sys, tools, msgs: this.wire(), think: !!S.think, effort: S.effort,
-        conv: this.u.id + ':' + this.cid, signal: sig, onText: d => { this.partial += d; this.emit('delta', d, this.cid); } });
+        conv: this.u.id + ':' + this.cid, signal: sig, onText: d => { this.partial += d; this.emit('delta', d, this.cid); },
+        onNote: t => { if (!sig.aborted) this.push({ kind: 'note', text: t }); } });
     }
     /* OpenCode (opencode.ai): официальный API по ключу — модели Zen и Go родным для каждой API
        (chat-completions, messages, responses, Gemini) */
