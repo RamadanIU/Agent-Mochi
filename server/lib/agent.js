@@ -22,6 +22,7 @@ import * as OC from './opencode.js';
 import * as DSA from './dsapi.js';
 import * as NV from './nvidia.js';
 import * as GM from './gemini.js';
+import * as TR from './tokenrouter.js';
 import { deviceId as dsDeviceId } from './webcheck.js';
 /* веб-чаты по токену аккаунта (Qwen, DeepSeek): свой протокол, история живёт на сайте, файлы уходят туда целиком */
 const isWeb = base => isQwen(base) || isDeepSeek(base);
@@ -227,7 +228,7 @@ export function noteCtx(base, list) {
 export function ctxWindow(S) {
   const m = S.model, b = String(S.base || '').trim().replace(/\/+$/, '');
   const info = KR.isKiro(b) ? KR.modelInfo(m) : AG.isAntigravity(b) ? AG.modelInfo(m) : OC.isOpencode(b) ? OC.catInfo(m) || OC.modelInfo(m) : ZC.isZcode(b) ? ZC.modelInfo(m)
-    : NV.isNvidia(b) ? NV.modelInfo(m) : DSA.isDsApi(b) ? DSA.modelInfo(m) : GM.isGemini(b) ? GM.modelInfo(m) : CO.isCoarena(b) ? CO.modelInfo(m) : null;
+    : TR.isTokenRouter(b) ? TR.modelInfo(m) : NV.isNvidia(b) ? NV.modelInfo(m) : DSA.isDsApi(b) ? DSA.modelInfo(m) : GM.isGemini(b) ? GM.modelInfo(m) : CO.isCoarena(b) ? CO.modelInfo(m) : null;
   const mine = +(S.ctxWin || {})[b + '|' + m];
   if (mine > 0) return { n: Math.round(mine), src: 'user' };
   const n = Math.round(+info?.ctx || CTXLEN.get(b + '|' + m) || 0);
@@ -527,6 +528,12 @@ export class Chat extends EventEmitter {
         if (t && !m.named && !m.del) { Object.assign(m, { title: t, named: 1 }); this.metaChanged(); }
         return;
       }
+      /* TokenRouter: та же модель в её родном формате, без размышления — название короткое */
+      if (TR.isTokenRouter(S.base)) {
+        const t = cleanTitle(await TR.ask({ key: S.key, model: S.model, prompt: TITLE_SYS + '\n\n' + text, signal: AbortSignal.timeout(90000) }));
+        if (t && !m.named && !m.del) { Object.assign(m, { title: t, named: 1 }); this.metaChanged(); }
+        return;
+      }
       /* OpenCode: тот же модель и тот же API, без размышления — название короткое */
       if (OC.isOpencode(S.base)) {
         const t = cleanTitle(await OC.ask({ token: S.key, model: S.model, prompt: TITLE_SYS + '\n\n' + text, signal: AbortSignal.timeout(90000) }));
@@ -712,6 +719,12 @@ export class Chat extends EventEmitter {
       return L ? { kind: 'gm', model: info?.name || S.model, ...L, free: info?.free ?? null, speed: o.tier, price: GM.priceOf(info, { tier: o.tier }), ...(K.length > 1 ? { keys: K.length, keyNo: K.indexOf(k) } : {}) } : null;
     }
     if (AG.isAntigravity(S.base)) { const m = AG.modelInfo(S.model); return m && m.q != null ? { kind: 'frac', model: m.name || S.model, left: m.q, reset: m.reset || 0 } : null; }
+    /* TokenRouter: сколько потрачено этим ключом и сколько на нём осталось (если у ключа свой лимит), цена модели */
+    if (TR.isTokenRouter(S.base) && S.key) {
+      const u = TR.usageOf(S.key), m = TR.modelInfo(S.model);
+      if (!u) TR.touchUsage(S.key);
+      return u || m?.price ? { kind: 'tr', model: m?.name || S.model, ...(u ? { used: u.used, left: u.left, unlimited: u.unlimited, exp: u.exp, at: u.at } : {}), ...(m?.price ? { price: TR.priceAt(m, 0), tiers: !!m.tiers } : {}) } : null;
+    }
     return null;
   }
   /* размер окна модели, который пользователь задал сам (сводка → «задать»); n = 0 — снова брать у провайдера */
@@ -774,11 +787,11 @@ export class Chat extends EventEmitter {
   /* o.nvRs === false — NVIDIA не принял размышления в истории: шлём без них */
   /* H — чья история (по умолчанию — активного чата); o.stat — для сводки: вложения не читаем с диска, а оцениваем их по размеру файла (m._att, токены) */
   wire(o = {}, H = this.doc.v.hist) {
-    const S = this.settings(), co = CO.isCoarena(S.base), ag = AG.isAntigravity(S.base) || ZC.isZcode(S.base) || OC.isOpencode(S.base), key = rsKey(S);
+    const S = this.settings(), co = CO.isCoarena(S.base), ag = AG.isAntigravity(S.base) || ZC.isZcode(S.base) || OC.isOpencode(S.base) || TR.isTokenRouter(S.base), key = rsKey(S);
     const da = DSA.isDsApi(S.base), daBase = String(S.base || '').trim().replace(/\/+$/, '') + '|', nv = NV.isNvidia(S.base), gm = GM.isGemini(S.base);
     /* модель DeepSeek только для текста (V4 Pro) — картинки и PDF не шлём: они лежат в inbox/, агент откроет их инструментами.
        NVIDIA: картинки — только моделям со зрением, PDF не принимает ни одна (файл лежит в inbox/, агент прочтёт его сам) */
-    const lvl = S.vis === false || ((da && DSA.modelInfo(S.model)?.img === false) || (nv && !NV.modelInfo(S.model)?.img) || (gm && GM.modelInfo(S.model)?.img === false)) ? 2 : nv ? Math.max(1, this.noVis) : this.noVis;
+    const lvl = S.vis === false || ((da && DSA.modelInfo(S.model)?.img === false) || (nv && !NV.modelInfo(S.model)?.img) || (gm && GM.modelInfo(S.model)?.img === false) || (TR.isTokenRouter(S.base) && TR.modelInfo(S.model)?.img === false)) ? 2 : nv ? Math.max(1, this.noVis) : this.noVis;
     const rec = new Set(H.map((m, i) => m._pf ? i : -1).filter(i => i >= 0).slice(-3));
     const us = H.map((m, i) => m.role === 'user' ? i : -1).filter(i => i >= 0), k = winStart(us.length), from = k ? us[k] : 0;
     const out = [];
@@ -1117,6 +1130,7 @@ export class Chat extends EventEmitter {
       if (ZC.isZcode(this.settings().base) && ZC.modelInfo(this.settings().model)?.img === false) return 'Ошибка: эта модель GLM не видит картинки — смотреть нечем. Опиши файл по метаданным (run_command: file, identify) или скажи пользователю, что для картинок нужна модель GLM с «V» в названии (например, GLM-4.6V).';
       if (NV.isNvidia(this.settings().base) && !NV.modelInfo(this.settings().model)?.img) return 'Ошибка: эта модель NVIDIA (' + this.settings().model + ') работает только с текстом — смотреть картинку нечем. Опиши файл по метаданным (run_command: file, identify) или скажи пользователю, что картинки видят модели со зрением (в настройках → Модель они помечены «картинки»).';
       if (DSA.isDsApi(this.settings().base) && DSA.modelInfo(this.settings().model)?.img === false) return 'Ошибка: эта модель DeepSeek (' + this.settings().model + ') работает только с текстом — смотреть картинку нечем. Опиши файл по метаданным (run_command: file, identify) или скажи пользователю, что картинки видит модель deepseek-flash (настройки → Модель).';
+      if (TR.isTokenRouter(this.settings().base) && TR.modelInfo(this.settings().model)?.img === false) return 'Ошибка: эта модель TokenRouter (' + this.settings().model + ') работает только с текстом — смотреть картинку нечем. Опиши файл по метаданным (run_command: file, identify) или скажи пользователю, что картинки видят модели, помеченные в настройках → Модель «картинки» (Claude, GPT, Gemini и другие).';
       if (OC.isOpencode(this.settings().base) && OC.catInfo(this.settings().model)?.img === false) return 'Ошибка: эта модель OpenCode (' + this.settings().model + ') работает только с текстом — смотреть картинку нечем. Опиши файл по метаданным (run_command: file, identify) или скажи пользователю, что картинки видят модели, помеченные в настройках → Модель «картинки» (Claude, GPT, Gemini и другие).';
       if (GM.isGemini(this.settings().base) && GM.modelInfo(this.settings().model)?.img === false) return 'Ошибка: эта модель Google (' + this.settings().model + ') работает только с текстом — смотреть картинку нечем. Опиши файл по метаданным (run_command: file, identify) или скажи пользователю выбрать модель Gemini.';
       if (AG.isAntigravity(this.settings().base) && AG.modelInfo(this.settings().model)?.img === false) return 'Ошибка: эта модель Antigravity не видит картинки — смотреть нечем. Опиши файл по метаданным (run_command: file, identify) или скажи пользователю, что для картинок нужна модель Gemini или Claude.';
@@ -1331,6 +1345,14 @@ export class Chat extends EventEmitter {
           again = true;
         }
       }
+    }
+    /* TokenRouter (tokenrouter.com): один ключ — модели разных компаний, каждая в своём родном формате
+       (Messages, Responses, generateContent, Chat Completions); цена шага — по точным токенам ответа */
+    if (TR.isTokenRouter(S.base)) {
+      if (!S.key) throw Object.assign(new Error('нет API-ключа TokenRouter'), { status: 401, human: 'Вставь API-ключ TokenRouter: настройки → Модель → «TokenRouter». Ключ создаётся в консоли tokenrouter.com → API Keys.', detail: '' });
+      this.partial = '';
+      return await TR.turn({ key: S.key, model: S.model, sys, tools, msgs: this.wire(), think: !!S.think, effort: S.effort,
+        conv: this.u.id + ':' + this.cid, signal: sig, onText: d => { this.partial += d; this.emit('delta', d, this.cid); } });
     }
     /* OpenCode (opencode.ai): официальный API по ключу — модели Zen и Go родным для каждой API
        (chat-completions, messages, responses, Gemini) */

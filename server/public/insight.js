@@ -482,6 +482,15 @@ function quotaHTML(d) {
 <ul class="ins-tr"><li><span class="nm">Осталось</span><span class="vl"><b data-lv="${left < 10 ? 'bad' : left < 40 ? 'warn' : 'ok'}">${left}%</b>${Q.reset && left < 100 ? ' · полный в ' + esc(when(Q.reset)) : ''}</span>
 <div class="ins-mb ins-q"><i style="width:${left}%"></i></div></li></ul></section>`;
   }
+  if (Q.kind === 'tr') {
+    const P = Q.price, has = Q.used != null, left = Q.unlimited ? null : Q.left, gone = Q.exp && Q.exp < Date.now();
+    const lvl = left == null ? 'ok' : left <= 0 ? 'bad' : left < 1 ? 'warn' : 'ok';
+    const pr = !P ? '' : P.req != null ? `Цена: ${usdf(P.req)} за запрос.` : `Цена: ${usdf(P.in)} вход, ${usdf(P.out)} ответ${P.cache != null ? ', ' + usdf(P.cache) + ' из кэша' : ''} за 1M токенов${Q.tiers ? ' (на длинных запросах дороже)' : ''}.`;
+    return `<section class="ins-c"><header class="ins-h"><span>Ключ TokenRouter</span><em>${esc(Q.model || '')}</em></header>
+${has ? `<ul class="ins-tr"><li><span class="nm">Потрачено ключом</span><span class="vl"><b>${usdf(Q.used)}</b></span></li>
+<li><span class="nm">Осталось на ключе</span><span class="vl">${Q.unlimited ? 'без лимита (тратится баланс аккаунта)' : `<b data-lv="${lvl}">${usdf(left)}</b>`}${gone ? ' · <b data-lv="bad">срок ключа истёк</b>' : Q.exp ? ' · действует до ' + esc(new Date(Q.exp).toLocaleDateString('ru-RU')) : ''}</span></li></ul>` : ''}
+<p class="ins-fn">${has ? 'По данным TokenRouter, обновляется после шагов (не чаще раза в минуту). Баланс аккаунта — в консоли tokenrouter.com. ' : ''}${pr}</p></section>`;
+  }
   const n = x => num(x), k = x => kf(x), now = clock();
   const freeIn = Q.rpm && Q.rpm.free > now ? 'освободится через ' + dur(Q.rpm.free - now) : '';
   const stop = Q.stop > now ? `<p class="ins-fn"><b>Google остановил запросы</b> до ${esc(when(Q.stop))} — лимит исчерпан.</p>` : '';

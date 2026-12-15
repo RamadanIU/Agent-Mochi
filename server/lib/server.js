@@ -36,6 +36,7 @@ import * as PX from './proxy.js';
 import { fsCmd, fsGet, fsUpload, agentInfo, runCmd } from './runner-client.js';
 import * as AK from './apikeys.js';
 import * as GM from './gemini.js';
+import * as TR from './tokenrouter.js';
 import { handleGateway, modelList } from './gateway.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -233,6 +234,8 @@ const pubSettings = c => {
 };
 /* API-ключ OpenCode: не ключ — понятная ошибка 400 */
 const ocParse = k => { try { return OC.parseKey(k); } catch (e) { throw new HttpErr(400, e.human || e.message); } };
+/* API-ключ TokenRouter (sk-…, «Bearer …», TOKENROUTER_API_KEY=…): не ключ — понятная ошибка 400 */
+const trParse = k => { try { return TR.parseKey(k); } catch (e) { throw new HttpErr(400, e.human || e.message); } };
 function putSettings(c, b) {
   const s = c.set.v, steps = b.maxSteps === undefined ? undefined : Math.round(+b.maxSteps);
   const P = s.provs = provsOf(c.settings()), prev = s.base || DEF_SETTINGS.base;
@@ -253,8 +256,10 @@ function putSettings(c, b) {
   const pSec = b.pauseSec === undefined || b.pauseSec === null || b.pauseSec === '' ? undefined : pauseNum(b.pauseSec);
   if (pSec === null) throw new HttpErr(400, 'Пауза между шагами — от 0.1 до ' + MAX_PAUSE + ' секунд');
   if (b.base !== undefined) {
-    const base = normBase(b.base);
+    let base = normBase(b.base);
     if (base && !/^https?:\/\/[^\s]+$/i.test(base)) throw new HttpErr(400, 'Адрес API должен начинаться с http:// или https://');
+    /* TokenRouter под любым своим адресом (с /v1 и без, как пишут для Claude Code) — один провайдер */
+    if (TR.isTokenRouter(base)) base = TR.TR_BASE;
     s.base = base || DEF_SETTINGS.base;
   }
   const cur = s.base || DEF_SETTINGS.base, moved = cur !== prev;
@@ -264,7 +269,7 @@ function putSettings(c, b) {
   /* Kiro, Antigravity и Z Code: доступ приходит только входом (kiroLogin / agLogin / zcLogin, «Токен вручную») — вписанное в поле ключа не берём */
   else if (KR.isKiro(cur) || AG.isAntigravity(cur) || ZC.isZcode(cur)) { if (moved) s.key = P[cur]?.key || ''; }
   /* токен Qwen и DeepSeek вставляют как попало (Bearer, cookie, JSON из localStorage) — храним только сам токен; JWT бывает длинным */
-  else if (typeof b.key === 'string' && b.key.trim()) s.key = QW.isQwen(cur) ? QW.parseToken(b.key).slice(0, 8000) : DS.isDeepSeek(cur) ? DS.parseToken(b.key).slice(0, 8000) : CO.isCoarena(cur) ? CO.parseKey(b.key) : DSA.isDsApi(cur) ? DSA.parseKey(b.key) : OC.isOpencode(cur) ? ocParse(b.key) : NV.isNvidia(cur) ? NV.parseKey(b.key) : GM.isGemini(cur) ? GM.parseKey(b.key).slice(0, 500) : b.key.trim().slice(0, 500);
+  else if (typeof b.key === 'string' && b.key.trim()) s.key = QW.isQwen(cur) ? QW.parseToken(b.key).slice(0, 8000) : DS.isDeepSeek(cur) ? DS.parseToken(b.key).slice(0, 8000) : CO.isCoarena(cur) ? CO.parseKey(b.key) : DSA.isDsApi(cur) ? DSA.parseKey(b.key) : OC.isOpencode(cur) ? ocParse(b.key) : TR.isTokenRouter(cur) ? trParse(b.key) : NV.isNvidia(cur) ? NV.parseKey(b.key) : GM.isGemini(cur) ? GM.parseKey(b.key).slice(0, 500) : b.key.trim().slice(0, 500);
   else if (moved) s.key = P[cur]?.key || '';
   if (b.model !== undefined) s.model = String(b.model).trim().slice(0, 200) || DEF_SETTINGS.model;
   else if (moved && P[cur]?.model) s.model = P[cur].model;
@@ -273,7 +278,7 @@ function putSettings(c, b) {
   if (b.stepLimit !== undefined) s.stepLimit = !!b.stepLimit;
   if (b.think !== undefined) s.think = !!b.think;
   /* уровень размышления (Coarena): '' — как решит модель */
-  if (b.effort !== undefined) { const e = String(b.effort || ''); if (e && !CO.EFFORTS.includes(e) && !KR.EFFORTS.includes(e) && !AG.EFFORTS.includes(e) && !OC.EFFORTS.includes(e) && !DSA.EFFORTS.includes(e) && !NV.EFFORTS.includes(e) && !GM.EFFORTS.includes(e)) throw new HttpErr(400, 'Неизвестный уровень размышления'); s.effort = e; }
+  if (b.effort !== undefined) { const e = String(b.effort || ''); if (e && !CO.EFFORTS.includes(e) && !KR.EFFORTS.includes(e) && !AG.EFFORTS.includes(e) && !OC.EFFORTS.includes(e) && !DSA.EFFORTS.includes(e) && !NV.EFFORTS.includes(e) && !GM.EFFORTS.includes(e) && !TR.EFFORTS.includes(e)) throw new HttpErr(400, 'Неизвестный уровень размышления'); s.effort = e; }
   if (steps !== undefined) s.maxSteps = steps;
   /* субагент по умолчанию: '' — как у главного агента (провайдер и модель), лимит шагов — от 1 до MAX_SUB_STEPS */
   if (b.subProvider !== undefined) {
@@ -318,8 +323,9 @@ const isOpenRouter = base => hostIs(base, /(^|\.)openrouter\.ai$/i);
 const isOllamaCloud = base => hostIs(base, /(^|\.)ollama\.com$/i);
 async function models(c, b) {
   const S = c.settings();
-  const base = normBase(b.base || S.base);
+  let base = normBase(b.base || S.base);
   if (!/^https?:\/\//i.test(base)) throw new HttpErr(400, 'неверный адрес API');
+  if (TR.isTokenRouter(base)) base = TR.TR_BASE;
   const key = String(b.key || '').trim() || provsOf(S)[base]?.key || (base === S.base ? S.key : '');
   /* Qwen: свой API у chat.qwen.ai — модели, умеют ли размышлять, до какого числа действует токен.
      Токен из поля — как есть; сохранённый — сначала обновляем, если подходит к концу */
@@ -368,6 +374,12 @@ async function models(c, b) {
   if (OC.isOpencode(base)) {
     try { return await OC.check(String(b.key || '').trim() ? OC.parseKey(b.key) : key); }
     catch (e) { throw new HttpErr(e.status === 401 || e.auth ? 401 : e.status === 400 ? 400 : 502, e.human || e.message, { human: true, ...(e.needKey ? { needKey: true } : {}), ...(e.auth ? { upstream: 401 } : {}) }); }
+  }
+  /* TokenRouter: модели, доступные ключу (форматы, цены, умения), сколько потрачено ключом и сколько на нём осталось.
+     Без ключа — открытый каталог с ценами (needKey). Ключ из поля — как вставили (Bearer, TOKENROUTER_API_KEY=…) */
+  if (TR.isTokenRouter(base)) {
+    try { return await TR.check(String(b.key || '').trim() ? trParse(b.key) : key); }
+    catch (e) { if (e instanceof HttpErr) throw e; throw new HttpErr(e.status === 401 || e.auth ? 401 : e.status === 403 ? 403 : e.status === 400 ? 400 : 502, e.human || e.message || 'TokenRouter не отвечает', { human: true, ...(e.auth ? { upstream: 401 } : e.status ? { upstream: e.status } : {}) }); }
   }
   /* Z Code: модели плана (каталог самого Z Code), чей аккаунт, план и лимиты Coding Plan */
   if (ZC.isZcode(base)) {

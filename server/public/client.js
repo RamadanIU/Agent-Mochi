@@ -871,7 +871,7 @@ $('#c-save').onclick = async () => {
   try { window.personalComputerRoom && personalComputerRoom.sndUI(); } catch (x) {}
   if (!cfg.tts && window.personalComputerStop) personalComputerStop();
   const body = { base: $('#c-base').value.trim(), model: $('#c-model').value.trim(), sys: $('#c-sys').value.trim(), vis: $('#c-vis').checked, think: $('#c-think').checked, ...st };
-  if (isCo(body.base) || ((isKr(body.base) || isAg(body.base) || isDa(body.base) || isNv(body.base) || isGm(body.base) || (window.isOc && isOc(body.base))) && !$('#f-effort').hidden)) body.effort = $('#c-effort').value;
+  if (isCo(body.base) || ((isKr(body.base) || isAg(body.base) || isDa(body.base) || isNv(body.base) || isGm(body.base) || (window.isOc && isOc(body.base)) || (window.isTr && isTr(body.base))) && !$('#f-effort').hidden)) body.effort = $('#c-effort').value;
   const gm = window.gmBody && gmBody(body.base); if (gm) body.gm = gm;
   const gk = window.gmKeysBody && gmKeysBody(body.base); if (gk) body.gmKeys = gk;
   const k = $('#c-key').value.trim();
@@ -1568,6 +1568,85 @@ helpOf = function (k) {
   return ocHelpOf0(k);
 };
 
+/* ---------- TokenRouter (tokenrouter.com): шлюз к Claude, GPT, Gemini, DeepSeek, GLM, Kimi, Qwen… по одному API-ключу ----------
+   Ключ sk-… из консоли tokenrouter.com → API Keys. Модели — из /v1/models по ключу (без ключа — открытый каталог цен),
+   с ценой за 1 млн токенов, умениями и контекстом; под моделью — сколько ключ потратил и сколько на нём осталось.
+   Здесь — только экран; формат запроса у каждой модели свой (Messages, Responses, Gemini, Chat) — его выбирает сервер (tokenrouter.js) */
+window.isTr = b => { try { return /^(www\.|api\.)?tokenrouter\.com$/.test(new URL(String(b || '').trim()).hostname); } catch (e) { return false; } };
+{ const e = Object.entries(PRESETS); e.splice(e.findIndex(x => x[0] === 'OpenCode') + 1, 0, ['TokenRouter', 'https://api.tokenrouter.com/v1']);
+  for (const [k] of e) delete PRESETS[k]; for (const [k, v] of e) PRESETS[k] = v; provOpts(); }
+let trUse = null, trLive = false;
+const trOn = () => isTr($('#c-base').value);
+const trKeyHint0 = keyHint;
+keyHint = function () {
+  trKeyHint0();
+  if (!trOn()) return;
+  $('#c-key').placeholder = provSaved[$('#c-base').value.trim().replace(/\/+$/, '')]?.hasKey ? 'сохранён на сервере · пусто = не менять' : 'sk-… (консоль tokenrouter.com → API Keys)';
+  $('#f-think').hidden = false;
+  coEffort();
+};
+/* глубина: из умений выбранной модели, когда размышление включено (или модель думает всегда) */
+const trEffort0 = window.coEffort;
+window.coEffort = () => {
+  if (!trOn()) return trEffort0();
+  const sel = $('#c-effort'), m = qwInfoOf(), list = (m && m.efforts ? m.efforts : []).filter(e => e !== 'none');
+  sel.textContent = ''; for (const e of list) sel.add(new Option(krNames[e] || e, e));
+  sel.value = list.includes(effortVal) ? effortVal : list.includes('medium') ? 'medium' : list.includes('high') ? 'high' : list[0] || '';
+  $('#f-effort').hidden = !list.length || (!$('#c-think').checked && !(m && m.must));
+};
+$('#c-think').addEventListener('change', () => { if (trOn()) coEffort(); });
+const trThink0 = qwThink;
+qwThink = function () { trThink0(); if (trOn()) { coEffort(); trHint(); } };
+/* сменили провайдера на TokenRouter впервые — размышление включено */
+prov.addEventListener('change', () => { if (isTr(provBase(prov.value)) && provNew) $('#c-think').checked = true; });
+const trLoadModels0 = loadModels;
+loadModels = async function () {
+  const base = $('#c-base').value.trim().replace(/\/+$/, ''), key = $('#c-key').value.trim(), h = $('#mh');
+  if (!isTr(base)) return trLoadModels0();
+  const t = ++mt;
+  qwInfo = {}; trUse = null; trLive = false;
+  h.textContent = key ? 'Проверяю ключ TokenRouter…' : 'Загружаю модели TokenRouter…'; h.dataset.s = 'wait';
+  try {
+    const r = await post('api/models', { base, key }); if (t !== mt) return;
+    mdl = r.models.slice(); qwInfo = Object.fromEntries((r.info || []).map(m => [m.id, m]));
+    trUse = r.usage || null; trLive = !!r.live;
+    const cur = mi().value.trim(); if (mdl.length && (!cur || !mdl.includes(cur))) mi().value = r.def || mdl[0];
+    provNew = false; delete h.dataset.s; qwThink(); trHint();
+    if (r.needKey) { h.textContent = 'Вставь API-ключ TokenRouter (sk-…) из консоли tokenrouter.com → API Keys — проверю его и покажу модели, доступные ключу. ' + h.textContent; delete h.dataset.s; }
+  } catch (e) {
+    if (t !== mt) return; mdl = []; h.dataset.s = 'err';
+    if (e.j && e.j.needKey) { h.textContent = 'Вставь API-ключ TokenRouter (sk-…) из консоли tokenrouter.com → API Keys'; delete h.dataset.s; return; }
+    h.textContent = e.message;
+  }
+};
+/* под полем модели: имя, цена за 1 млн токенов (кэш, или цена за запрос, или «бесплатно»), картинки и PDF, размышление, контекст, ключ */
+const trUsd = x => '$' + (+x).toLocaleString('ru-RU', { maximumFractionDigits: x > 0 && x < 0.1 ? 4 : 2 });
+function trHint() {
+  const m = qwInfoOf(), h = $('#mh');
+  if (!trOn() || h.dataset.s === 'err' || h.dataset.s === 'wait' || !mdl.length) return;
+  if (!m) { h.textContent = 'Такой модели нет в TokenRouter' + (trLive ? ' (или она недоступна этому ключу)' : '') + ' — выбери из списка'; h.dataset.s = 'err'; return; }
+  const p = m.price, pr = m.free ? 'бесплатно' : !p ? '' : p.req != null ? trUsd(p.req) + ' за запрос'
+    : trUsd(p.in) + ' / ' + trUsd(p.out) + ' за 1 млн токенов' + (p.cache != null && p.cache < p.in ? ' (из кэша ' + trUsd(p.cache) + ')' : '') + (m.tiers ? ', на длинных запросах дороже' : '');
+  const ctx = m.ctx ? 'контекст ' + (m.ctx >= 1e6 ? (Math.round(m.ctx / 1e5) / 10).toLocaleString('ru-RU') + ' млн' : Math.round(m.ctx / 1000) + ' тыс.') + ' токенов' : '';
+  const u = trUse, key = !u ? '' : 'ключ: потрачено ' + trUsd(u.used) + (u.unlimited ? ', без лимита' : u.left != null ? ', осталось ' + trUsd(u.left) : '')
+    + (u.exp && u.exp < Date.now() ? ' — срок ключа истёк' : '');
+  h.textContent = [m.name, pr, m.img ? (m.pdf ? 'видит картинки и PDF' : 'видит картинки') : 'без картинок', m.must ? 'думает всегда' : m.think ? '' : 'без размышлений', ctx, key].filter(Boolean).join(' · ');
+  h.dataset.s = u && ((!u.unlimited && u.left != null && u.left <= 0) || (u.exp && u.exp < Date.now())) ? 'err' : 'ok';
+}
+mi().addEventListener('input', () => { if (trOn()) { if ($('#mh').dataset.s !== 'wait') delete $('#mh').dataset.s; trHint(); } });
+/* справка под «?» у TokenRouter */
+const trHelpOf0 = helpOf;
+helpOf = function (k) {
+  if (!trOn()) return trHelpOf0(k);
+  const m = qwInfoOf();
+  if (k === 'think') return { t: 'Размышление', h: '<p>Модель сначала думает, потом отвечает: умнее, но дольше, а размышления оплачиваются как ответ. Некоторые модели (Gemini, GPT-5 Pro, Codex…) думают всегда — у них переключатель не выключается, остаётся только глубина; у других (GPT-4, Llama…) размышления нет.</p><p>Размышления Claude и Gemini Personal Computer возвращает модели между вызовами инструментов — так она не теряет нить. Размышления по шагам — в окне по долгому нажатию на компьютер.</p>' };
+  if (k === 'effort') { const l = m && m.efforts ? m.efforts.filter(e => e !== 'none') : [];
+    return { t: 'Глубина размышления', h: '<p>Чем глубже модель думает, тем лучше решает сложное — и тем дольше отвечает и дороже обходится.</p>'
+      + (l.length ? '<p>У ' + esc(m.name || m.id) + ' глубина: ' + l.map(e => esc((krNames[e] || e).toLowerCase())).join(', ') + '.</p>' : '')
+      + '<p>Personal Computer передаёт глубину в родном формате модели (Claude — Messages, GPT — Responses, Gemini — свой формат Google), а если модель её не приняла — повторяет без неё.</p>' }; }
+  return trHelpOf0(k);
+};
+
 /* ---------- DeepSeek API (api.deepseek.com): официальный API по ключу ----------
    Обычный ключ sk-… с platform.deepseek.com, но со своими умениями: модели с контекстом до 1M и ценами (вне пика и в
    час пик), баланс счёта, размышление (включено по умолчанию у самого DeepSeek) и его уровень — у каждой модели свои.
@@ -2012,7 +2091,7 @@ function mpBadges(it) {
 }
 /* модели поля «Модель» — из ответа сервера: у Kiro, Antigravity, Z Code, Qwen, DeepSeek API, NVIDIA и Coarena есть умения, у остальных — одни id */
 function mpMainItems() {
-  const b = $('#c-base').value, info = isGm(b) ? gmInfo : isNv(b) ? nvInfo : isDa(b) ? daInfo : isCo(b) ? coInfo : webOf(b) || isOc(b) ? qwInfo : {};
+  const b = $('#c-base').value, info = isGm(b) ? gmInfo : isNv(b) ? nvInfo : isDa(b) ? daInfo : isCo(b) ? coInfo : webOf(b) || isOc(b) || isTr(b) ? qwInfo : {};
   return mdl.map(id => {
     const m = info[id] || {}, k = id.indexOf('/');
     return { id, name: m.name || id, group: m.by || (k > 0 ? id.slice(0, k) : ''), free: m.free === true || m.rate === 0 || isFree(id), img: !!(m.img || m.vision),

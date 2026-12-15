@@ -708,7 +708,7 @@ export function fail(status, j, t, model) {
    вызов (у Gemini с подписью рядом). Ответ без SSE (массив JSON целиком) тоже разбираем. Тем же читает обычный Gemini API
    (opencode.js): там события без обёртки response, а ошибки в потоке переводит своя fail */
 export async function readStream(r, { onText, poke, fail: F = fail }) {
-  let text = '', think = '', used = 0, cache = null, finish = '', tsig = '', tb = null, raw = '', lines = 0;
+  let text = '', think = '', used = 0, cache = null, finish = '', tsig = '', tb = null, raw = '', lines = 0, um = null;
   const th = [], calls = [], dec = new TextDecoder();
   const sp = thinkSplit(d => { text += d; onText?.(d); }, d => { think += d; });
   const onData = x => {
@@ -717,7 +717,7 @@ export async function readStream(r, { onText, poke, fail: F = fail }) {
     if (x.error) throw F(+x.error.code || 500, x, JSON.stringify(x));
     const R = x.response || x, cand = R.candidates?.[0] || {}, parts = Array.isArray(cand.content?.parts) ? cand.content.parts : [];
     const u = R.usageMetadata;
-    if (u) used = (+u.promptTokenCount || 0) + (+u.candidatesTokenCount || 0) + (+u.thoughtsTokenCount || 0) || used;
+    if (u) { used = (+u.promptTokenCount || 0) + (+u.candidatesTokenCount || 0) + (+u.thoughtsTokenCount || 0) || used; um = u; }
     /* из кэша Google: cachedContentTokenCount (входит в promptTokenCount); нет поля — Google о кэше не сообщил */
     if (u && +u.promptTokenCount > 0 && u.cachedContentTokenCount != null) cache = { in: +u.promptTokenCount, hit: Math.max(0, Math.min(+u.cachedContentTokenCount || 0, +u.promptTokenCount)) };
     for (const p of parts) {
@@ -750,7 +750,9 @@ export async function readStream(r, { onText, poke, fail: F = fail }) {
   if (!lines && raw.trim()) { const j = jparse(raw.trim()); if (j) onData(j); }
   sp.end();
   if (tb) th.push(tb);
-  return { text, think: think.trim(), calls, used, cache, finish, th: th.filter(x => x.s), tsig };
+  /* tok — точные токены последнего usageMetadata: вход (с кэшем), ответ (с мыслями), из кэша, мысли */
+  const tok = um ? { in: +um.promptTokenCount || 0, out: (+um.candidatesTokenCount || 0) + (+um.thoughtsTokenCount || 0), hit: Math.min(+um.cachedContentTokenCount || 0, +um.promptTokenCount || 0), cw: 0, rs: +um.thoughtsTokenCount || 0 } : null;
+  return { text, think: think.trim(), calls, used, tok, cache, finish, th: th.filter(x => x.s), tsig };
 }
 
 /* один ответ модели: { text, calls, used, think, rs } — как у остальных провайдеров. rs.ag — размышления с подписями
