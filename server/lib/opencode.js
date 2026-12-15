@@ -1,33 +1,30 @@
-/* Провайдер OpenCode (opencode.ai): модели OpenCode Zen и подписки OpenCode Go по твоему аккаунту OpenCode — тем же
-   входом и тем же API, что у самого OpenCode, без сторонних шлюзов (включён прокси в настройках → Сервер — запросы идут
-   через него).
+/* Провайдер OpenCode (opencode.ai): модели OpenCode Zen (по балансу) и подписки OpenCode Go — официальным API по
+   API-ключу, как написано в документации OpenCode (opencode.ai/docs/zen, opencode.ai/docs/go). Включён прокси в
+   настройках → Сервер — запросы идут через него.
 
-   Вход — как у OpenCode («OpenCode account»): сервер просит у консоли OpenCode код устройства (auth/device/code,
-   client_id opencode-cli), приложение открывает страницу подтверждения opencode.ai/console/device окошком в ТВОЁМ
-   браузере — там входишь как обычно (GitHub, Google, почта), сверяешь код и нажимаешь «Подтвердить». Ничего не нужно ни
-   копировать, ни вставлять: наш сервер сам спрашивает консоль «готово?» (auth/device/token) и получает доступ. Дальше —
-   чей аккаунт (api/user) и рабочее пространство (api/orgs; если их несколько — то, что выбрал при подтверждении).
-   Доступ обновляется сам по refresh-токену (он лежит на сервере зашифрованным, store.seal; OpenCode выдаёт новый при
-   каждом обновлении — сохраняем и его). «Ключ вручную» — API-ключ OpenCode (sk-…, opencode.ai → API Keys).
+   Доступ — только API-ключ OpenCode (sk-…, создаётся в консоли opencode.ai). Он уходит заголовком
+   Authorization: Bearer — так в документации. Никакого входа в аккаунт от имени клиента OpenCode, никаких чужих
+   отпечатков: Personal Computer называет себя своим User-Agent, а сессию разговора (x-opencode-session — её документация
+   Go советует слать, чтобы работали маршрутизация и кеш промпта) — своим стабильным id чата.
 
-   Модели — живой каталог самого OpenCode (inference/openai/v1/models и для Go — inference/go/openai/v1/models): у
-   каждой модели сказано, по какому API её звать, что она видит (картинки, PDF), как думает (уровни, бюджет), контекст и
-   цена. Модели подписки Go — с приставкой «go/» (go/glm-5.3): у них свой адрес и свои лимиты (5 часов, неделя, месяц —
-   в карточке). Бесплатные модели Zen помечены «бесплатно».
+   Бесплатные модели Zen по документации работают только в самом OpenCode («Free-tier chat models require OpenCode; use
+   paid models or Go from other clients») — их в списке нет. Остаются платные модели Zen и модели подписки Go.
 
-   Запрос — родным для модели API, как делает сам OpenCode:
-     • chat-completions (OpenAI-совместимый) — DeepSeek, GLM, Kimi, MiniMax, бесплатные; размышления (reasoning_content)
+   Модели — каталоги из документации: inference/v1/models (Zen) и inference/go/v1/models (Go): у каждой модели сказано,
+   по какому API её звать, что она видит (картинки, PDF), как думает (уровни, бюджет), контекст и цена. Модели подписки
+   Go — с приставкой «go/» (go/glm-5.3). Лимиты Go (5 часов, неделя, месяц) — inference/go/v1/usage.
+
+   Запрос — родным для модели API (адреса — из документации Zen):
+     • chat-completions (OpenAI-совместимый) — DeepSeek, GLM, Kimi, MiniMax; размышления (reasoning_content)
        возвращаются той же модели между шагами — иначе думающие модели теряют нить (а DeepSeek отвечает 400);
      • messages (Anthropic) — Claude, Qwen: размышления с подписями возвращаются в цепочке инструментов, кеш промпта
        (cache_control) — дешевле и быстрее на длинных задачах; глубина — adaptive + effort или бюджет размышления;
      • responses (OpenAI) — GPT, Grok, Muse: reasoning с effort, зашифрованные размышления возвращаются между шагами;
-     • generateContent (Gemini) — подписи вызовов (thoughtSignature), thinkingLevel; схема инструментов — как у Antigravity.
-   Заголовки — как у OpenCode CLI: его User-Agent (версия — из npm, раз в 6 часов), сессия разговора (x-opencode-session —
-   одна на чат: так провайдер держит общее начало переписки в кеше), рабочее пространство (x-opencode-org-id).
-   Анонимного «бесплатного доступа без аккаунта» здесь нет — только твой аккаунт или ключ. */
+     • generateContent (Gemini) — подписи вызовов (thoughtSignature), thinkingLevel; схема инструментов — как у Antigravity. */
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import { apiFetch, idleMs, idleText } from './net.js';
-import { seal, unseal, rid } from './store.js';
+import { rid } from './store.js';
 import { cleanSchema, plainSchema, thinkSplit } from './kiro.js';
 import * as AG from './antigravity.js';
 
@@ -41,41 +38,20 @@ export const isOpencode = base => {
 /* ---------- адреса (для тестов — переменные окружения) ---------- */
 const envUrl = k => String(process.env[k] || '').trim().replace(/\/+$/, '');
 const ORIGIN = () => envUrl('PERSONALCOMPUTER_OC_URL') || 'https://opencode.ai';
-const CONSOLE = () => envUrl('PERSONALCOMPUTER_OC_CONSOLE_URL') || ORIGIN() + '/console';
-const CLIENT_ID = 'opencode-cli';
-/* адреса API по умолчанию (если каталог не пришёл): у Go — свои */
+/* адреса API по умолчанию (если каталог не назвал свой): у Go — свои */
 const PATHS = { chat: '/openai/v1', responses: '/openai/v1', messages: '/anthropic/v1', gemini: '/google/v1beta' };
 export const defBase = (proto, go) => ORIGIN() + '/inference' + (go ? '/go' : '') + (PATHS[proto] || PATHS.chat);
-/* адрес из каталога — только на том же сайте: токен не уйдёт на чужой адрес, даже если каталог подменят */
+/* адрес из каталога — только на том же сайте: ключ не уйдёт на чужой адрес, даже если каталог подменят */
 const sameSite = u => { try { const x = new URL(u), o = new URL(ORIGIN()); return x.origin === o.origin; } catch { return false; } };
 
-/* ---------- версия OpenCode ----------
-   Запросы идут «от имени» OpenCode CLI. Свежую версию берём там же, откуда его ставят, — из npm (opencode-ai, раз в
-   6 часов); своя версия — PERSONALCOMPUTER_OC_VERSION */
-/* Свежая версия — из апдейтера самого OpenCode (так же узнаёт её и он сам); npm-пакет opencode-ai —
-   заброшенная ветка 1.x (застыла на 1.19.6), настоящий клиент 2.x живёт в @opencode/cli */
-const VER_KNOWN = '2.4.5';
-const VER_URL = () => envUrl('PERSONALCOMPUTER_OC_VERSION_URL') || 'https://opencode.ai/update/api/latest/cli/npm';
-const semver = v => /^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(String(v || '')) ? String(v) : '';
-const cmpv = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; };
-let VER = VER_KNOWN, verAt = 0, verPend = null;
-export const appVersion = () => semver(process.env.PERSONALCOMPUTER_OC_VERSION) || VER;
-export function version(force) {
-  if (semver(process.env.PERSONALCOMPUTER_OC_VERSION)) return Promise.resolve(appVersion());
-  if (!force && Date.now() - verAt < 6 * 3600e3) return Promise.resolve(VER);
-  return verPend ||= (async () => {
-    try {
-      const r = await apiFetch(VER_URL(), { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
-      /* апдейтер отдаёт {version}, npm — {version} в корне; принимаем оба */
-      const j = r.ok ? jparse(await r.text()) : null, v = semver(j?.version);
-      if (v) VER = v;
-      verAt = Date.now();
-    } catch { verAt = Date.now() - 5 * 3600e3; /* сеть подвела — спросим снова через час */ }
-    finally { verPend = null; }
-    return VER;
-  })();
+/* ---------- кто мы: свой User-Agent (документация Go просит называть свой клиент, а не чужой) ---------- */
+let UA = '';
+export function userAgent() {
+  if (UA) return UA;
+  let v = '';
+  try { v = String(JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version || ''); } catch {}
+  return UA = 'PersonalComputer/' + (/^\d+\.\d+\.\d+/.test(v) ? v : '1.0.0');
 }
-export const userAgent = () => 'opencode/latest/' + appVersion() + '/cli';
 
 /* ---------- общее ---------- */
 const sleep = (ms, sig) => new Promise(ok => { const t = setTimeout(ok, ms); sig?.addEventListener('abort', () => { clearTimeout(t); ok(); }, { once: true }); });
@@ -85,13 +61,11 @@ const str = v => v === null || v === undefined ? '' : typeof v === 'string' ? v.
 const num = x => x === null || x === undefined || x === '' || !Number.isFinite(+x) ? null : +x;
 const E = (msg, o = {}) => Object.assign(new Error(msg), { human: msg, ...o });
 const netHuman = e => 'Не достучался до OpenCode (' + (e?.cause?.code || e?.message || 'сеть') + '). ' + (e?.proxy ? 'Проверь прокси: настройки → Сервер → «Прокси».' : 'Проверь интернет на сервере.');
-const AGAIN = 'Войди снова: настройки → Модель → OpenCode → «Войти в OpenCode».';
-const okUrl = u => { try { const x = new URL(u); return x.protocol === 'https:' || (x.protocol === 'http:' && /^(localhost|127\.0\.0\.1)$/.test(x.hostname)); } catch { return false; } };
-async function call(method, url, { token, org, body, signal, headers } = {}) {
-  const h = { Accept: 'application/json', 'User-Agent': userAgent(), ...headers };
+const AGAIN = 'Проверь API-ключ: настройки → Модель → OpenCode.';
+async function call(method, url, { token, body, signal } = {}) {
+  const h = { Accept: 'application/json', 'User-Agent': userAgent() };
   if (body !== undefined) h['Content-Type'] = 'application/json';
   if (token) h.Authorization = 'Bearer ' + token;
-  if (org) h['x-org-id'] = org;
   let r;
   try { r = await apiFetch(url, { method, headers: h, ...(body !== undefined ? { body: JSON.stringify(body) } : {}), signal: signal || AbortSignal.timeout(25000) }); }
   catch (e) { throw E(netHuman(e), { status: 502, net: true }); }
@@ -99,130 +73,19 @@ async function call(method, url, { token, org, body, signal, headers } = {}) {
   return { status: r.status, ok: r.ok, j: jparse(t), t };
 }
 
-/* ====================================================================================================
-   Вход: код устройства — подтверждаешь на opencode.ai в своём браузере, сервер сам спрашивает «готово?»
-   ==================================================================================================== */
-const logins = new Map();
-const pubLogin = s => s ? { state: s.st, url: s.url, code: s.code, exp: s.exp, msg: s.msg, login: s.login || '' } : { state: 'none' };
-export const loginOf = uid => pubLogin(logins.get(uid));
-export function loginStop(uid) {
-  const s = logins.get(uid);
-  if (s) { s.stopped = true; clearTimeout(s.timer); logins.delete(uid); }
-}
-/* итог держим 3 минуты (вторая вкладка приложения тоже увидит), потом забываем */
-function finish(s, st, msg) {
-  s.st = st; s.msg = msg; clearTimeout(s.timer);
-  s.timer = setTimeout(() => { if (logins.get(s.uid) === s) logins.delete(s.uid); }, 180e3); s.timer.unref?.();
-}
-/* начать вход: адрес страницы подтверждения и код; done(t) — сохранить вход (server.js), может вернуть, чей аккаунт */
-export async function loginStart(uid, done) {
-  loginStop(uid);
-  await version();
-  const r = await call('POST', CONSOLE() + '/auth/device/code', { body: { client_id: CLIENT_ID, supports_org_scope: true } });
-  const d = r.j || {}, dc = str(d.device_code), code = str(d.user_code);
-  if (!r.ok || !dc) throw E('OpenCode не начал вход' + (d.error_description || d.error ? ': ' + str(d.error_description || d.error) : ' (HTTP ' + r.status + ')') + '. Попробуй ещё раз чуть позже.', { status: 502 });
-  let url = '';
-  try { url = new URL(str(d.verification_uri_complete) || str(d.verification_uri) + '?user_code=' + encodeURIComponent(code), CONSOLE() + '/').href; } catch {}
-  if (!okUrl(url)) throw E('OpenCode вернул непонятный адрес входа — попробуй ещё раз чуть позже.', { status: 502 });
-  /* срок — как сказал OpenCode, но не больше 15 минут и не меньше 2 */
-  const exp = Date.now() + Math.min(15 * 60e3, Math.max(2 * 60e3, (+d.expires_in || 600) * 1000));
-  const s = { uid, st: 'wait', dc, code, url, exp, every: Math.min(15e3, Math.max(200, (+d.interval || 5) * 1000)), msg: '', login: '', done, stopped: false, fails: 0 };
-  logins.set(uid, s);
-  s.timer = setTimeout(() => poll(s), s.every); s.timer.unref?.();
-  return pubLogin(s);
-}
-async function poll(s) {
-  if (s.stopped || s.st !== 'wait') return;
-  if (Date.now() >= s.exp) return finish(s, 'fail', 'Время на вход вышло — нажми «Войти в OpenCode» ещё раз.');
-  const again = (ms = s.every) => { if (!s.stopped && s.st === 'wait') { s.timer = setTimeout(() => poll(s), ms); s.timer.unref?.(); } };
-  let r;
-  try { r = await call('POST', CONSOLE() + '/auth/device/token', { body: { grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: s.dc, client_id: CLIENT_ID }, signal: AbortSignal.timeout(20000) }); }
-  catch { s.fails++; return again(Math.min(15e3, s.every * (1 + s.fails))); }
-  if (s.stopped) return;
-  const j = r.j || {};
-  if (str(j.access_token)) {
-    s.st = 'save'; s.msg = '';
-    try {
-      const t = { access: str(j.access_token), refresh: str(j.refresh_token), expIn: +j.expires_in || 3600, org: str(j.org_id) };
-      s.login = (await s.done(t)) || '';
-      if (!s.stopped) finish(s, 'ok', 'OpenCode подключён' + (s.login ? ': ' + s.login : '') + '.');
-    } catch (e) { if (!s.stopped) finish(s, 'fail', 'Вход прошёл, но подключить аккаунт не вышло: ' + (e.human || e.message)); }
-    return;
-  }
-  const er = str(j.error);
-  s.fails = r.status >= 500 || r.status === 429 || !r.j ? s.fails + 1 : 0;
-  if (er === 'authorization_pending') return again();
-  if (er === 'slow_down') { s.every = Math.min(30e3, s.every + 5000); return again(); }
-  if (!er && (r.status >= 500 || r.status === 429 || !r.j)) return again(Math.min(15e3, s.every * (1 + s.fails)));
-  finish(s, 'fail', er === 'expired_token' ? 'Время на вход вышло — нажми «Войти в OpenCode» ещё раз.'
-    : er === 'access_denied' ? 'Вход отменён на странице OpenCode — нажми «Войти в OpenCode» ещё раз.'
-    : 'OpenCode не пустил: ' + (str(j.error_description) || er || 'HTTP ' + r.status) + '. Нажми «Войти в OpenCode» ещё раз.');
-}
-
-/* чей аккаунт и рабочее пространство: выбранное при подтверждении (org_id), иначе первое по имени — как у OpenCode */
-export async function account(token, orgId = '') {
-  const [u, o] = await Promise.all([call('GET', CONSOLE() + '/api/user', { token }), call('GET', CONSOLE() + '/api/orgs', { token })]);
-  if (u.status === 401 || o.status === 401) throw E('OpenCode не принял вход — нажми «Войти в OpenCode» ещё раз.', { status: 401 });
-  const orgs = (Array.isArray(o.j) ? o.j : []).filter(x => str(x?.id)).map(x => ({ id: str(x.id), name: str(x.name) || str(x.id) }));
-  const org = orgId ? orgs.find(x => x.id === orgId) || { id: orgId, name: orgId } : orgs.slice().sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))[0];
-  return { email: str(u.j?.email).slice(0, 200), acct: str(u.j?.id).slice(0, 100), org: org?.id || '', orgName: (org?.name || '').slice(0, 100) };
-}
-
-/* ---------- что храним (настройки пользователя, ocAuth): ключ обновления — зашифрованным ---------- */
-export function authFrom(t, info = {}, prev = {}) {
-  return {
-    how: info.how || prev.how || 'device', rt: t.refresh ? seal(t.refresh) : prev.rt || '', exp: t.expIn ? Date.now() + Math.max(60, +t.expIn) * 1000 : prev.exp || 0,
-    email: info.email ?? prev.email ?? '', acct: info.acct ?? prev.acct ?? '', org: info.org ?? prev.org ?? '', orgName: info.orgName ?? prev.orgName ?? '', t: prev.t || Date.now(),
-  };
-}
-/* обновление доступа по refresh-токену; OpenCode каждый раз выдаёт новый refresh-токен — возвращаем и его */
-export async function refresh(a, signal) {
-  const rt = unseal(a?.rt);
-  if (!rt) throw E('Вход в OpenCode не сохранился на сервере. ' + AGAIN, { relogin: true, status: 401 });
-  let r;
-  try { r = await call('POST', CONSOLE() + '/auth/device/token', { body: { grant_type: 'refresh_token', refresh_token: rt, client_id: CLIENT_ID }, signal }); }
-  catch (e) { throw Object.assign(e, { retry: true }); }
-  const j = r.j || {};
-  if (!str(j.access_token)) {
-    const er = str(j.error), gone = er === 'invalid_grant' || er === 'invalid_client' || r.status === 401;
-    throw E(gone ? 'Вход в OpenCode истёк или отозван. ' + AGAIN : 'OpenCode не обновил доступ: ' + (str(j.error_description) || er || 'HTTP ' + r.status), { relogin: gone, status: gone ? 401 : 502, retry: !gone });
-  }
-  const org = str(j.org_id), info = org && org !== a.org ? { org, orgName: org } : {};
-  return { token: str(j.access_token), auth: authFrom({ refresh: str(j.refresh_token) && str(j.refresh_token) !== rt ? str(j.refresh_token) : '', expIn: +j.expires_in || 3600 }, info, a) };
-}
-/* сколько осталось жить доступу, мс (у ключа — бесконечно) */
-export const tokenLeft = a => a?.rt ? (+a?.exp || 0) - Date.now() : Infinity;
-
-/* ---------- «Ключ вручную»: API-ключ OpenCode (sk-…) — как есть, OPENCODE_API_KEY=…, auth.json OpenCode ---------- */
+/* ---------- API-ключ OpenCode (sk-…): как есть, «Bearer sk-…» или строка OPENCODE_API_KEY=… ---------- */
 export function parseKey(text) {
-  let s = String(text || '').trim().replace(/^["'`]+|["'`,;]+$/g, '').replace(/^Bearer\s+/i, '');
-  const j = jparse(s);
-  if (isObj(j)) {
-    let found = '';
-    const walk = (o, d = 0) => { if (!isObj(o) || d > 5 || found) return; for (const [k, v] of Object.entries(o)) { if (typeof v === 'string' && /^(api_?key|key|token|opencode_?api_?key)$/i.test(k) && /^sk-[\w-]{16,}$/.test(v.trim())) { found = v.trim(); return; } walk(v, d + 1); } };
-    walk(isObj(j.opencode) ? j.opencode : j); if (!found) walk(j); s = found;
-  }
+  const s = String(text || '').trim().replace(/^["'`]+|["'`,;]+$/g, '').replace(/^Bearer\s+/i, '');
   const m = /(?:^|[\s=:"'])(sk-[\w-]{16,})(?=$|[\s"',;])/.exec(' ' + s + ' ');
-  if (!m) throw E('Это не API-ключ OpenCode: он начинается с sk- — создай его на opencode.ai (Zen → API Keys).', { status: 400 });
+  if (!m) throw E('Это не API-ключ OpenCode: он начинается с sk- — создай его в консоли opencode.ai (API Keys).', { status: 400 });
   return m[1];
 }
-/* проверить ключ: OpenCode отвечает 401 на чужой ключ; заодно узнаём, есть ли подписка Go */
-export async function importKey(text) {
-  const key = parseKey(text);
-  await version();
-  const r = await call('GET', ORIGIN() + '/zen/go/v1/usage', { token: key, signal: AbortSignal.timeout(20000) });
-  if (r.status === 401) throw E('OpenCode не принял этот ключ — проверь его на opencode.ai (Zen → API Keys) или войди через аккаунт.', { status: 400 });
-  return { key, auth: { how: 'key', rt: '', exp: 0, email: '', acct: '', org: '', orgName: '', t: Date.now() } };
-}
 
 /* ====================================================================================================
-   Модели: живой каталог OpenCode (Zen и Go) — по какому API звать, что видит, как думает, контекст, цена
+   Модели: каталоги OpenCode (Zen и Go) — по какому API звать, что видит, как думает, контекст, цена
    ==================================================================================================== */
 export const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 const PROTO = { 'chat-completions': 'chat', messages: 'messages', responses: 'responses', 'generate-content': 'gemini' };
-const API_OF = { chat: 'chat-completions', messages: 'messages', responses: 'responses', gemini: 'generate-content' };
-/* бесплатные — впереди: так их выбирает и сам OpenCode */
-const PREFERRED_FREE = ['big-pickle', 'deepseek-v4.1-flash-free'];
 const guessProto = id => /claude|^qwen3\.[5-9]-(plus|flash)$/.test(id) ? 'messages' : /^(gpt|grok|muse|o\d)/.test(id) ? 'responses' : /^gemini/.test(id) ? 'gemini' : 'chat';
 const price = c => { const t = isObj(c?.text) ? c.text : isObj(c) ? c : {}; const i = num(t.input?.price ?? t.input), o = num(t.output?.price ?? t.output); return { in: i, out: o, cache: num(t.input?.cache?.read ?? t.cache_read) }; };
 export function toInfo(m, go = false) {
@@ -250,42 +113,47 @@ export function toInfo(m, go = false) {
     ...(go ? { featured: m?.go?.featured === true } : {}), beta: str(m?.status) === 'beta',
   };
 }
+/* бесплатная модель Zen: по документации — только для самого OpenCode, другим клиентам её не предлагаем */
+export const zenFree = info => !!info && !info.go && (info.free === true || /-free$|^big-pickle$/.test(String(info.raw || info.id || '')));
+/* бесплатные модели Zen, которые видели в каталоге (в список их не берём): вписали руками — объясняем, а не зовём */
+const freeZen = new Set();
+export const isFreeZen = id => freeZen.has(str(id)) || zenFree(modelInfo(id));
 const usable = m => isObj(m) && str(m.id) && (!m.type || m.type === 'chat') && str(m.status) !== 'deprecated' && (!isObj(m.api) || Object.keys(m.api).some(k => PROTO[k]));
 const FALLBACK = [
-  { id: 'big-pickle', name: 'Big Pickle', api: { 'chat-completions': {} }, capabilities: { reasoning: { supported: true } }, cost: { text: { input: { price: 0 }, output: { price: 0 } } }, limit: { context: 200000, output: 32000 } },
   { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', api: { messages: {} }, capabilities: { reasoning: { supported: true, effort: ['low', 'medium', 'high', 'xhigh', 'max'] }, cache: {} }, modalities: { input: ['text', 'image/png', 'image/jpeg', 'application/pdf'] }, limit: { context: 1000000, output: 128000 } },
   { id: 'gpt-5.5', name: 'GPT 5.5', api: { responses: {} }, capabilities: { reasoning: { supported: true, effort: ['none', 'low', 'medium', 'high', 'xhigh'] } }, modalities: { input: ['text', 'image/png', 'image/jpeg'] }, limit: { context: 1050000, output: 128000 } },
   { id: 'gemini-3.5-flash', name: 'Gemini 3.5 Flash', api: { 'generate-content': {} }, capabilities: { reasoning: { supported: true, effort: ['minimal', 'low', 'medium', 'high'] } }, modalities: { input: ['text', 'image/png', 'image/jpeg'] }, limit: { context: 1048576, output: 65536 } },
 ];
-async function fetchModels(url, token, a) {
-  const r = await call('GET', url, { token, headers: a?.org ? { 'x-opencode-org-id': a.org } : {}, signal: AbortSignal.timeout(20000) });
-  /* каталог открыт всем: не принял вход — спросим без него */
-  const j = r.ok ? r.j : r.status === 401 || r.status === 403 ? (await call('GET', url, { signal: AbortSignal.timeout(20000) })).j : null;
-  return Array.isArray(j?.data) ? j.data : null;
+async function fetchModels(url, token) {
+  const r = await call('GET', url, { token, signal: AbortSignal.timeout(20000) });
+  return r.ok && Array.isArray(r.j?.data) ? r.j.data : null;
 }
 let lastCat = null;
 const cats = new Map();
 export const modelInfo = id => { id = str(id); if (!id) return null; const f = (lastCat?.list || []).find(m => m.id === id); if (f) return f; const go = id.startsWith('go/'); return toInfo({ id: go ? id.slice(3) : id }, go); };
 /* модель из живого каталога (не догадка по имени) */
 export const catInfo = id => (lastCat?.live ? lastCat.list : []).find(m => m.id === id) || null;
-export async function models(token, a, { force } = {}) {
-  const key = (a?.acct || a?.how || '') + ':' + (a?.org || ''), c = cats.get(key);
+const keyId = k => crypto.createHash('sha256').update(String(k || '')).digest('hex').slice(0, 16);
+export async function models(token, { force } = {}) {
+  const key = keyId(token), c = cats.get(key);
   if (c && !force && Date.now() - c.at < 10 * 60e3) return c;
-  const [zen, go] = await Promise.all([fetchModels(ORIGIN() + '/inference/openai/v1/models', token, a).catch(() => null), fetchModels(ORIGIN() + '/inference/go/openai/v1/models', token, a).catch(() => null)]);
+  const [zen, go] = await Promise.all([fetchModels(ORIGIN() + '/inference/v1/models', token).catch(() => null), fetchModels(ORIGIN() + '/inference/go/v1/models', token).catch(() => null)]);
   const live = !!(zen || go);
-  const list = [...(zen || (live ? [] : FALLBACK)).filter(usable).map(m => toInfo(m, false)), ...(go || []).filter(usable).map(m => toInfo(m, true))];
-  /* бесплатные Zen — первыми (в порядке OpenCode), дальше как в каталоге */
-  const rank = m => m.go ? 2 : m.free ? (PREFERRED_FREE.includes(m.raw) ? PREFERRED_FREE.indexOf(m.raw) / 10 : 0.5) : 1;
-  list.sort((x, y) => rank(x) - rank(y));
+  const zl = (zen || (live ? [] : FALLBACK)).filter(usable).map(m => toInfo(m, false));
+  for (const m of zl) if (zenFree(m)) { freeZen.add(m.id); if (freeZen.size > 500) freeZen.delete(freeZen.values().next().value); }
+  const list = [...zl.filter(m => !zenFree(m)), ...(go || []).filter(usable).map(m => toInfo(m, true))];
+  /* Zen — впереди, дальше Go, внутри — как в каталоге */
+  list.sort((x, y) => (x.go ? 1 : 0) - (y.go ? 1 : 0));
   const out = { at: Date.now(), live, list };
   if (live) { cats.set(key, out); if (cats.size > 50) cats.delete(cats.keys().next().value); lastCat = out; }
   else if (!lastCat) lastCat = out;
   return out;
 }
 
-/* ---------- лимиты: подписка Go (окно 5 часов, неделя, месяц) и бюджеты рабочего пространства ---------- */
-export async function goUsage(token, a) {
-  const r = await call('GET', ORIGIN() + '/zen/go/v1/usage', { token, headers: a?.org ? { 'x-opencode-org-id': a.org } : {}, signal: AbortSignal.timeout(15000) }).catch(() => null);
+/* ---------- лимиты подписки Go (окно 5 часов, неделя, месяц): inference/go/v1/usage ----------
+   401 — ключ не принят, 403 (EntitlementError) — подписки Go нет */
+export async function goUsage(token) {
+  const r = await call('GET', ORIGIN() + '/inference/go/v1/usage', { token, signal: AbortSignal.timeout(15000) }).catch(() => null);
   if (!r) return { sub: null, meters: [] };
   if (r.status === 401) return { sub: null, meters: [], auth: true };
   if (r.status === 403 || r.status === 404) return { sub: false, meters: [] };
@@ -300,75 +168,30 @@ export async function goUsage(token, a) {
   }
   return { sub: true, meters };
 }
-const PER = { day: 'в день', week: 'в неделю', month: 'в месяц', hour: 'в час' };
-export async function budgets(token, a) {
-  if (!a?.org) return [];
-  const r = await call('GET', CONSOLE() + '/api/policies/current-budgets', { token, org: a.org, signal: AbortSignal.timeout(15000) }).catch(() => null);
-  if (!r?.ok || !Array.isArray(r.j)) return [];
-  return r.j.filter(b => num(b?.limitDollars) > 0).slice(0, 6).map(b => ({ name: 'Бюджет' + (PER[b.per] ? ' ' + PER[b.per] : '') + ': $' + (Math.round(b.spentDollars * 100) / 100) + ' из $' + b.limitDollars,
-    left: Math.max(0, Math.min(1, 1 - (+b.spentDollars || 0) / +b.limitDollars)), reset: Date.parse(str(b.resetsAt)) || 0 }));
-}
-/* модель «по умолчанию»: с подпиской Go — её главная модель, иначе бесплатная Zen, иначе первая */
+/* модель «по умолчанию»: с подпиской Go — её главная модель, иначе первая модель Zen */
 export function pickModel(list, sub) {
   const go = list.filter(m => m.go);
-  return ((sub && (go.find(m => m.featured) || go[0])) || list.find(m => !m.go && PREFERRED_FREE.includes(m.raw)) || list.find(m => !m.go && m.free) || list[0])?.id || '';
+  return ((sub && (go.find(m => m.featured) || go[0])) || list.find(m => !m.go) || list[0])?.id || '';
 }
-/* проверка в настройках: модели (с умениями и ценой), чей аккаунт, подписка Go, лимиты */
-export async function check(token, a, { force = true } = {}) {
-  if (!token) throw E('Войди в OpenCode: «Войти в OpenCode».', { status: 401, needKey: true });
-  await version();
-  const [c, g, b] = await Promise.all([models(token, a, { force }), goUsage(token, a), budgets(token, a)]);
-  if (g.auth) throw E(a?.how === 'key' ? 'OpenCode больше не принимает этот ключ (его удалили?). Вставь новый или войди через аккаунт.' : 'Доступ к OpenCode истёк.', { status: 401, auth: true, ...(a?.how === 'key' ? { relogin: true } : {}) });
+/* проверка в настройках: ключ принят, модели (с умениями и ценой), подписка Go и её лимиты */
+export async function check(token, { force = true } = {}) {
+  if (!token) throw E('Вставь API-ключ OpenCode (sk-…) — его создают в консоли opencode.ai.', { status: 401, needKey: true });
+  const [c, g] = await Promise.all([models(token, { force }), goUsage(token)]);
+  if (g.auth) throw E('OpenCode не принял этот API-ключ — проверь его в консоли opencode.ai.', { status: 401, auth: true });
   /* модели Go — только с подпиской (не узнали — показываем: пусть ответит сам OpenCode) */
   const list = c.list.filter(m => !m.go || g.sub !== false);
-  return { models: list.map(m => m.id), info: list, def: pickModel(list, g.sub), live: c.live, login: a?.email || '', org: a?.orgName || '', go: g.sub, plan: g.sub ? 'OpenCode Go' : '',
-    how: a?.how || '', quota: [...g.meters, ...b], exp: +a?.exp || 0 };
+  return { models: list.map(m => m.id), info: list, def: pickModel(list, g.sub), live: c.live, go: g.sub, plan: g.sub ? 'OpenCode Go' : '', quota: g.meters };
 }
 
 /* ====================================================================================================
    Запрос к модели
    ==================================================================================================== */
-/* сессия — одна на чат и в формате OpenCode (ses_ + 12 hex «по убыванию» + 14 base62): так провайдер держит общее
-   начало переписки в кеше. Время — из хеша чата (стабильно), счётчик — 1, как у первого id в миллисекунде */
-const B62 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
-export function sessionId(seed) {
-  const h = crypto.createHash('sha256').update('opencode\0ses_\0' + String(seed || rid(8))).digest();
-  const ts = BigInt('0x' + h.subarray(0, 5).toString('hex')) >> 4n, v = (ts << 12n) | 1n, d = ~v & 0xffffffffffffn;
-  return 'ses_' + d.toString(16).padStart(12, '0') + Array.from(h.subarray(8, 22), b => B62[b % 62]).join('');
-}
-/* ---------- отпечаток запроса «как у OpenCode 2.x» ----------
-   Настоящий клиент 2.x шлёт Accept «звёздочка-слэш-звёздочка», x-opencode-client: cli, сессию сразу в четырёх заголовках
-   (x-opencode-session, x-opencode-session-id, x-session-affinity, x-session-id), проект — 40 hex (sha1 пути),
-   и трейсинг b3 + traceparent (один trace на сессию, новый span на запрос). Форма 1.x (x-opencode-project: global,
-   x-opencode-request) не подходит: шлюз Zen читает её как старый клиент. */
-const HEX = n => crypto.randomBytes(n).toString('hex');
-/* project id — как packages/core/src/project.ts: sha1 от "directory:<путь>"; путь у нас один на пользователя */
-const projCache = new Map();
-export function projectId(dir) {
-  const d = String(dir || '').trim() || '/';
-  const k = d.slice(0, 400);
-  if (projCache.has(k)) return projCache.get(k);
-  const v = crypto.createHash('sha1').update('directory:' + d).digest('hex');
-  if (projCache.size > 200) projCache.delete(projCache.keys().next().value);
-  projCache.set(k, v);
-  return v;
-}
-/* один trace на сессию (по её id), новый span на каждый запрос; помним недавние сессии */
-const traces = new Map();
-function traceOf(ses) {
-  let tr = traces.get(ses);
-  if (!tr) { tr = HEX(16); traces.set(ses, tr); if (traces.size > 500) traces.delete(traces.keys().next().value); }
-  const span = HEX(8);
-  return { traceparent: '00-' + tr + '-' + span + '-01', b3: tr + '-' + span + '-1-' + span };
-}
-function headers(token, auth, conv, info) {
-  const ses = sessionId(conv), tr = traceOf(ses),
-    h = { 'Content-Type': 'application/json', Accept: '*/*', Authorization: 'Bearer ' + token, 'User-Agent': userAgent(),
-      'x-opencode-client': 'cli', 'x-opencode-project': projectId(auth?.dir), traceparent: tr.traceparent, b3: tr.b3,
-      'x-opencode-session': ses, 'x-opencode-session-id': ses, 'x-session-affinity': ses, 'x-session-id': ses };
-  if (auth?.org) h['x-opencode-org-id'] = auth.org;
-  if (info.proto === 'messages') { h['x-api-key'] = token; h['anthropic-version'] = '2023-06-01'; }
-  if (info.proto === 'gemini') h['x-goog-api-key'] = token;
+/* сессия разговора — своя, стабильная на чат (документация Go: x-opencode-session для маршрутизации и кеша промпта) */
+export const sessionId = seed => 'pc-' + crypto.createHash('sha256').update('personalcomputer\0' + String(seed || rid(8))).digest('hex').slice(0, 32);
+function headers(token, conv, info) {
+  const h = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token, 'User-Agent': userAgent(), 'x-opencode-session': sessionId(conv) };
+  /* версия протокола Anthropic Messages — часть самого формата запроса */
+  if (info.proto === 'messages') h['anthropic-version'] = '2023-06-01';
   return h;
 }
 /* глубина: выбранная, если модель её знает, иначе ближайшая (при равенстве — повыше) */
@@ -708,7 +531,7 @@ async function sse(r, onData, poke) {
 
 /* ---------- ошибки OpenCode → человеческий текст ----------
    Форматы: {type:"error", error:{type:"AuthError", message}}, {error:{type, message}}, у Gemini — {error:{code, status, message}}.
-   Флаги: auth — обновить доступ и повторить, retry — временное (waitMs — сколько сказал OpenCode), long — переписка не
+   Флаги: auth — ключ не принят, retry — временное (waitMs — сколько сказал OpenCode), long — переписка не
    влезла (ужать), sig — не приняты размышления из истории, extra — не принята настройка размышления, badTool — схема
    инструмента (номер, если назван), model — модели нет или она недоступна */
 const errOf = (j, t) => {
@@ -727,16 +550,15 @@ export function fail(status, j, t, info, hdrs) {
   const g = errOf(j, t), all = g.all, model = typeof info === 'string' ? info : info?.id || '';
   const o = { status, detail: ('HTTP ' + status + ' ' + (g.type ? g.type + ': ' : '') + g.msg).trim().slice(0, 300) };
   const ra = +hdrs?.get?.('retry-after'), waitMs = ra > 0 && ra <= 120 ? ra * 1000 : 0;
-  if (/FreeTierError|free tier can only be used/i.test(all)) return E('OpenCode не пустил запрос к бесплатной модели «' + nameOf(model) + '». Выбери другую модель или повтори чуть позже.', { ...o, model: true });
-  if (status === 401 || /\b(AuthError|authentication_error|UNAUTHENTICATED)\b|Invalid credential|Missing API key/i.test(all)) return E('Доступ к OpenCode истёк.', { ...o, auth: true });
+  /* бесплатные модели Zen — только для самого OpenCode (так в документации): повтор не поможет */
+  if (/FreeTierError|free tier can only be used|FreeUsageLimitError/i.test(all) && !/rate.?limit|too many requests|capacity/i.test(g.msg))
+    return E('Бесплатные модели OpenCode Zen работают только в самом OpenCode. По API-ключу доступны платные модели Zen и подписка OpenCode Go — выбери одну из них.', { ...o, model: true });
+  if (status === 401 || /\b(AuthError|authentication_error|UNAUTHENTICATED)\b|Invalid credential|Missing API key/i.test(all)) return E('OpenCode не принял API-ключ. ' + AGAIN, { ...o, auth: true });
   if (status === 402 || /CreditsError|insufficient[_ ](balance|credits|funds)|out of credits|no credits|add credits|balance is (too )?low/i.test(all))
-    return E('На балансе OpenCode Zen не хватает денег для модели «' + nameOf(model) + '». Пополни баланс на opencode.ai (Zen → Billing) или выбери бесплатную модель — они помечены «бесплатно».', { ...o, credits: true });
+    return E('На балансе OpenCode Zen не хватает денег для модели «' + nameOf(model) + '». Пополни баланс в консоли opencode.ai или выбери модель подписки Go (go/…).', { ...o, credits: true });
   if (/SubscriptionError|not subscribed|no active subscription|subscription (is )?required|requires? (an? )?(OpenCode )?Go/i.test(all))
     return E('Модели go/… работают по подписке OpenCode Go, а у этого рабочего пространства её нет. Оформи Go на opencode.ai или выбери модель без «go/».', { ...o, sub: true });
-  /* гейт бесплатных моделей: шлюз Zen так же отвечает и при отказе «клиент не наш» — повтор не поможет */
-  if (/FreeUsageLimitError/i.test(all) && !/rate.?limit|too many requests|capacity/i.test(g.msg))
-    return E('Бесплатные модели OpenCode сейчас недоступны этому клиенту или сети — Zen пускает их только из своего клиента. Выбери платную модель Zen, подписку Go или другого провайдера.', { ...o, gate: true });
-  if (/MonthlyLimitError|FreeUsageLimitError|SubscriptionUsageLimitError|usage limit reached|monthly (usage )?limit|weekly (usage )?limit|plan_limit_reached|account_quota_exceeded|organization_quota_exceeded/i.test(all))
+  if (/MonthlyLimitError|SubscriptionUsageLimitError|usage limit reached|monthly (usage )?limit|weekly (usage )?limit|plan_limit_reached|account_quota_exceeded|organization_quota_exceeded/i.test(all))
     return E((info?.go || /^go\//.test(model) ? 'Лимит подписки OpenCode Go исчерпан.' : 'Лимит OpenCode исчерпан.') + resetIn(all) + (info?.go || /^go\//.test(model) ? ' Можно выбрать модель Zen (без «go/») — она пойдёт по балансу.' : ''), { ...o, quota: true });
   if (/UserLimitError|budget (limit )?(exceeded|reached)|spending limit/i.test(all)) return E('Достигнут лимит расходов, который поставлен в рабочем пространстве OpenCode.' + resetIn(all) + ' Его меняет админ на opencode.ai.', { ...o, quota: true });
   if (/RegionError|not available in your (country|region)|unsupported[_ ]country/i.test(all)) return E('Модель «' + nameOf(model) + '» недоступна из страны, где стоит сервер. Выбери другую модель.', { ...o, model: true });
@@ -749,7 +571,7 @@ export function fail(status, j, t, info, hdrs) {
   if (status === 404 || /ModelError|model[\s\S]{0,40}not (found|supported|available)|unknown model|endpoint is unavailable|model is unavailable|Model access is disabled/i.test(all))
     return E('OpenCode не может сейчас дать модель «' + nameOf(model) + '» (' + (g.msg || 'нет такой модели') + '). Выбери другую в настройках → Модель.', { ...o, model: true });
   if (status === 429 || status === 529 || /RateLimitError|rate.?limit|too many requests|overloaded|capacity/i.test(all)) return E('OpenCode: слишком много запросов или модель перегружена — подожду и повторю.', { ...o, retry: true, ...(waitMs ? { waitMs } : { wait: true }) });
-  if (status === 403) return E('OpenCode не пустил запрос' + (g.msg ? ': ' + g.msg : '') + '. Если повторится — ' + AGAIN.toLowerCase(), o);
+  if (status === 403) return E('OpenCode не пустил запрос' + (g.msg ? ': ' + g.msg : '') + '. ' + AGAIN, o);
   if (status >= 500) return E('OpenCode сейчас не отвечает (HTTP ' + status + ') — пробую снова.', { ...o, retry: true });
   return E('OpenCode: ' + (g.msg || g.type || 'HTTP ' + status), o);
 }
@@ -757,10 +579,9 @@ export function fail(status, j, t, info, hdrs) {
 /* один ответ модели: { text, calls, used, think, cache, rs } — как у остальных провайдеров. rs — размышления, которые
    агент хранит у ответа и возвращает в следующих шагах той же модели (oc — chat/messages/responses, ag — Gemini).
    Ужимает переписку, если не влезла; временные сбои повторяет сам (пока пользователь ничего не увидел).
-   Доступ истёк — ошибка с auth: агент обновляет его и зовёт снова */
-export async function turn({ token, auth, model, sys = '', tools = [], msgs = [], think, effort, conv, signal, onText }) {
-  await version();
-  if (!lastCat || !lastCat.list.some(m => m.id === model)) await models(token, auth).catch(() => {});
+   Ключ не принят — ошибка с auth */
+export async function turn({ token, model, sys = '', tools = [], msgs = [], think, effort, conv, signal, onText }) {
+  if (!lastCat || !lastCat.list.some(m => m.id === model)) await models(token).catch(() => {});
   const info = modelInfo(model);
   let shrink = 0, extra = true, sigs = true, tries = 0, wasted = 0, fixes = 0;
   for (;;) {
@@ -773,7 +594,7 @@ export async function turn({ token, auth, model, sys = '', tools = [], msgs = []
       else if (info.proto === 'responses') { body = buildResponses({ sys, turns, loop, info, defs, pl, sigs, extra }); url += '/responses'; }
       else { body = buildChat({ sys, turns, loop, info, defs, pl, sigs, extra }); url += '/chat/completions'; }
     }
-    const h = headers(token, auth, conv, info);
+    const h = headers(token, conv, info);
     if (beta) h['anthropic-beta'] = beta;
     /* тишина дольше настройки — связь оборвалась */
     const idle = new AbortController();
@@ -839,7 +660,7 @@ export async function turn({ token, auth, model, sys = '', tools = [], msgs = []
 }
 
 /* короткий вопрос без инструментов (название чата): та же модель, без размышления */
-export async function ask({ token, auth, model, prompt, signal }) {
-  const r = await turn({ token, auth, model, think: false, effort: '', msgs: [{ role: 'user', content: prompt }], conv: 'title:' + rid(6), signal });
+export async function ask({ token, model, prompt, signal }) {
+  const r = await turn({ token, model, think: false, effort: '', msgs: [{ role: 'user', content: prompt }], conv: 'title:' + rid(6), signal });
   return r.text;
 }

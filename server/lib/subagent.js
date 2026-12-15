@@ -126,7 +126,7 @@ export function availability(S, base) {
   const P = provsOf(S), saved = !!P[base] || base === normBase(S.base), key = keyOf(S, base);
   if (KR.isKiro(base)) return key ? { available: true } : { available: false, reason: 'нет входа в Kiro — пользователь входит в настройках → Модель → Kiro' };
   if (AG.isAntigravity(base)) return key ? { available: true } : { available: false, reason: 'нет входа в Antigravity — пользователь входит в настройках → Модель → Antigravity' };
-  if (OC.isOpencode(base)) return key ? { available: true } : { available: false, reason: 'нет входа в OpenCode — пользователь входит в настройках → Модель → OpenCode' };
+  if (OC.isOpencode(base)) return key ? { available: true } : { available: false, reason: 'нет API-ключа OpenCode — пользователь вставляет его в настройках → Модель → OpenCode' };
   if (ZC.isZcode(base)) return key ? { available: true } : { available: false, reason: 'нет входа в Z Code — пользователь входит в настройках → Модель → Z Code' };
   if (isQwen(base)) return key || S.qwAuth ? { available: true } : { available: false, reason: 'нет токена Qwen — пользователь подключает аккаунт в настройках → Модель' };
   if (isDeepSeek(base)) return key || S.dsAuth ? { available: true } : { available: false, reason: 'нет токена DeepSeek — пользователь подключает аккаунт в настройках → Модель' };

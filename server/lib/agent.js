@@ -18,7 +18,6 @@ import * as CO from './coarena.js';
 import * as KR from './kiro.js';
 import * as AG from './antigravity.js';
 import * as ZC from './zcode.js';
-import * as OCC from './occli.js';
 import * as OC from './opencode.js';
 import * as DSA from './dsapi.js';
 import * as NV from './nvidia.js';
@@ -344,6 +343,12 @@ export class Chat extends EventEmitter {
     this.dir = path.join(CFG.data, 'users', u.id);
     ensureDir(this.dir);
     this.set = new Doc(path.join(this.dir, 'settings.json'), () => ({ ...DEF_SETTINGS }));
+    /* OpenCode — только по API-ключу: прежний вход в аккаунт (токен устройства) стираем, ключ sk-… оставляем */
+    { const s = this.set.v;
+      if (s.ocAuth) {
+        if (s.ocAuth.how !== 'key') { for (const k of Object.keys(s.provs || {})) if (OC.isOpencode(k)) s.provs[k].key = ''; if (OC.isOpencode(s.base)) s.key = ''; }
+        delete s.ocAuth; this.set.save();
+      } }
     /* DeepSeek: «браузер», которым сервер ходит на chat.deepseek.com (User-Agent, cookies сайта, отпечаток устройства) — см. deepseek.js */
     this.ds = new Doc(path.join(this.dir, 'deepseek.json'), {});
     /* то же для chat.qwen.ai (там свои cookies — в том числе отметка о пройденном слайдере) */
@@ -524,7 +529,7 @@ export class Chat extends EventEmitter {
       }
       /* OpenCode: тот же модель и тот же API, без размышления — название короткое */
       if (OC.isOpencode(S.base)) {
-        const t = cleanTitle(await OC.ask({ token: await this.ocKey(), auth: this.settings().ocAuth, model: S.model, prompt: TITLE_SYS + '\n\n' + text, signal: AbortSignal.timeout(90000) }));
+        const t = cleanTitle(await OC.ask({ token: S.key, model: S.model, prompt: TITLE_SYS + '\n\n' + text, signal: AbortSignal.timeout(90000) }));
         if (t && !m.named && !m.del) { Object.assign(m, { title: t, named: 1 }); this.metaChanged(); }
         return;
       }
@@ -1036,14 +1041,13 @@ export class Chat extends EventEmitter {
     const ctx = { X, names };
     const sys = await until(this.system(names, X.prompt, offB), sig); chk();
     const t0 = Date.now();
-    const { text, calls, used, cache, qw, ds, rs, think, use, finish, occ, usd, saved } = await until(this.callModel(sys, tools, sig), sig); chk();
+    const { text, calls, used, cache, qw, ds, rs, think, use, finish, usd, saved } = await until(this.callModel(sys, tools, sig), sig); chk();
     const ms = Date.now() - t0;
     /* субагент после лимита шагов: только отчёт — вызовы инструментов не выполняем */
     if (this.noTools) calls.splice(0);
     /* _qw / _ds — скрытая метка чата Qwen / DeepSeek под ответом: следующий шаг продолжит тот же чат (см. webchat.js);
-       _occ — то же для сессии клиента OpenCode (бесплатные модели, см. occli.js);
        _rs — размышления модели в том виде, в каком их вернул API (уйдут ей обратно в следующем запросе, см. wire) */
-    H.push({ role: 'assistant', content: text || null, ...(calls.length ? { tool_calls: calls } : {}), ...(qw ? { _qw: qw } : {}), ...(ds ? { _ds: ds } : {}), ...(occ ? { _occ: occ } : {}), ...(rs ? { _rs: { b: rsKey(S), f: rs } } : {}) });
+    H.push({ role: 'assistant', content: text || null, ...(calls.length ? { tool_calls: calls } : {}), ...(qw ? { _qw: qw } : {}), ...(ds ? { _ds: ds } : {}), ...(rs ? { _rs: { b: rsKey(S), f: rs } } : {}) });
     /* контекст: модель назвала usage — верим ей, нет — оценка по запросу и ответу */
     this.doc.v.ctx = used || tokens([sys, tools, this.wire(), H.at(-1)]);
     /* кэш: сколько входа провайдер взял из кэша в этом запросе (если он об этом сообщает) */
@@ -1328,34 +1332,14 @@ export class Chat extends EventEmitter {
         }
       }
     }
-    /* OpenCode (opencode.ai): модели Zen и Go родным для каждой API (chat-completions, messages, responses, Gemini);
-       доступ по входу живёт ограниченно — обновляем заранее, а если OpenCode сказал «доступ истёк» — обновляем и
-       повторяем, пока пользователь ничего не увидел */
+    /* OpenCode (opencode.ai): официальный API по ключу — модели Zen и Go родным для каждой API
+       (chat-completions, messages, responses, Gemini) */
     if (OC.isOpencode(S.base)) {
-      /* бесплатные модели OpenCode пускает только к своему клиенту — их задачу выполняет он сам, запущенный на время
-         задачи (occli.js); платные Zen и Go — обычным путём ниже, с нашими инструментами */
-      const oi = OC.modelInfo(S.model);
-      if (OCC.isFree(oi)) {
-        this.partial = '';
-        const T = { shell: 'run_command', bash: 'run_command', read: 'read_file', edit: 'edit_file', write: 'write_file' };
-        const r = await OCC.run({ model: S.model, lvl: OC.plan(oi, !!S.think, S.effort).lvl, H: this.doc.v.hist,
-          dir: userDir(this.u), signal: sig, onText: d => { this.partial += d; this.emit('delta', d, this.cid); },
-          onTool: t => { const nm = T[t.name] || t.name, a = t.input && typeof t.input === 'object' ? t.input : {}, p = a.path || a.filePath || '';
-            this.push({ kind: 'tool', name: nm, label: 'OpenCode: ' + (t.title && t.title !== t.name ? t.title : labelFor(nm, { ...a, path: p, action: a.description })), hint: String(a.command || p).slice(0, 2000), state: t.ok ? 'ok' : 'bad' }); } });
-        return { text: r.text, calls: [], used: r.used, ...(r.ses ? { occ: { s: r.ses, v: 2 } } : {}) };
-      }
-      for (let again = false; ; again = true) {
-        const key = await this.ocKey(again);
-        if (!key) throw Object.assign(new Error('нет входа в OpenCode'), { human: 'Сначала войди в OpenCode: настройки → Модель → «OpenCode» → «Войти в OpenCode».', detail: '' });
-        this.partial = '';
-        try {
-          return await OC.turn({ token: key, auth: { ...this.settings().ocAuth, dir: userDir(this.u) }, model: S.model, sys, tools, msgs: this.wire(), think: !!S.think, effort: S.effort,
-            conv: this.u.id + ':' + this.cid, signal: sig, onText: d => { this.partial += d; this.emit('delta', d, this.cid); } });
-        } catch (e) {
-          if (!e.auth || sig.aborted || this.partial) throw e;
-          if (again || !this.settings().ocAuth?.rt) throw Object.assign(e, { human: this.settings().ocAuth?.how === 'key' ? 'OpenCode больше не принимает этот API-ключ. Вставь новый: настройки → Модель → OpenCode → «Ключ вручную».' : 'Доступ к OpenCode истёк, а обновить его не вышло. Войди снова: настройки → Модель → OpenCode.' });
-        }
-      }
+      if (!S.key) throw Object.assign(new Error('нет API-ключа OpenCode'), { status: 401, human: 'Вставь API-ключ OpenCode: настройки → Модель → «OpenCode». Ключ создаётся в консоли opencode.ai.', detail: '' });
+      if (OC.isFreeZen(S.model)) throw Object.assign(new Error('бесплатная модель Zen'), { human: 'Бесплатные модели OpenCode Zen работают только в самом OpenCode. Выбери платную модель Zen или модель подписки Go: настройки → Модель.', detail: '' });
+      this.partial = '';
+      return await OC.turn({ token: S.key, model: S.model, sys, tools, msgs: this.wire(), think: !!S.think, effort: S.effort,
+        conv: this.u.id + ':' + this.cid, signal: sig, onText: d => { this.partial += d; this.emit('delta', d, this.cid); } });
     }
     /* Coarena: каталог моделей нужен до запроса — уровни размышления и потолок ответа у каждой модели свои */
     const co = CO.isCoarena(S.base);
@@ -1571,38 +1555,6 @@ export class Chat extends EventEmitter {
     if (token !== undefined) {
       if (AG.isAntigravity(s.base)) s.key = token;
       P[AG.AG_BASE] = { ...(P[AG.AG_BASE] || {}), key: token, model: P[AG.AG_BASE]?.model || (AG.isAntigravity(s.base) ? s.model : '') || '' };
-    }
-    this.set.save();
-  }
-
-  /* ---------- доступ к OpenCode: по входу — короткий, обновляем по refresh-токену (opencode.js → refresh) ----------
-     Меньше 5 минут — обновляем перед запросом; force — OpenCode сказал «доступ истёк». OpenCode каждый раз выдаёт
-     новый refresh-токен: обновление одно на пользователя, а новый токен сразу сохраняется. API-ключ не истекает */
-  ocToken() { const S = this.settings(); return OC.isOpencode(S.base) ? S.key : (S.provs || {})[OC.OC_BASE]?.key || ''; }
-  async ocKey(force) {
-    const a = this.settings().ocAuth, key = this.ocToken();
-    if (!a?.rt) return key;
-    if (!force && key && OC.tokenLeft(a) > 300e3) return key;
-    if (!this.ocRenew) this.ocRenew = (async () => {
-      try { const r = await OC.refresh(a); this.setOcAuth(r.auth, r.token); return r.token; }
-      finally { this.ocRenew = null; }
-    })();
-    try { return await this.ocRenew; }
-    catch (e) {
-      /* пока ждали, вход обновили (или вошли заново) — берём новый доступ */
-      const b = this.settings().ocAuth;
-      if (b?.rt && b.rt !== a.rt && this.ocToken() !== key) return this.ocToken();
-      if (!force && !e.relogin && key && OC.tokenLeft(a) > 0) return key;
-      throw e;
-    }
-  }
-  /* вход в OpenCode: auth — кто, рабочее пространство и что нужно для обновления (ocAuth), token — доступ или API-ключ */
-  setOcAuth(auth, token) {
-    const s = this.set.v, P = s.provs ||= {};
-    if (auth) s.ocAuth = auth;
-    if (token !== undefined) {
-      if (OC.isOpencode(s.base)) s.key = token;
-      P[OC.OC_BASE] = { ...(P[OC.OC_BASE] || {}), key: token, model: P[OC.OC_BASE]?.model || (OC.isOpencode(s.base) ? s.model : '') || '' };
     }
     this.set.save();
   }

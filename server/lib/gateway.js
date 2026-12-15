@@ -454,7 +454,7 @@ export function caller(chat, { base, model, think, effort, hist, conv, onDelta }
     push(e) { return e; }, update() {},
     webFiles(m) { return m._gwf || []; },
     qwenKey: f => chat.qwenKey(f), qwenToken: () => chat.qwenToken(),
-    krKey: f => chat.krKey(f), agKey: f => chat.agKey(f), ocKey: f => chat.ocKey(f),
+    krKey: f => chat.krKey(f), agKey: f => chat.agKey(f),
     dsToken: () => chat.dsToken(), dsRelogin: s => chat.dsRelogin(s),
     /* проверку «я не робот» запрос API ждать не может — её проходят в приложении */
     async waitCheck(e) { throw e; },
