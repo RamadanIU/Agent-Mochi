@@ -382,13 +382,19 @@ export function fail(status, j, t, info, hdrs) {
     return E('TokenRouter не принимает модель ' + who + ' в этом формате' + tail + '.', { ...o, endpoint: true, model: true });
   /* у шлюза сейчас нет поставщика для модели (каналы заняты или выключены) — повторить разок, потом выбрать другую */
   if (/无可用渠道|no available channel|get_channel_failed|channel.{0,20}(not found|unavailable|disabled)|model_price_error|模型价格|price.{0,20}not (set|configured)/i.test(all))
-    return E('У TokenRouter сейчас нет доступного поставщика для модели ' + who + '. Повтори чуть позже или выбери другую модель в настройках → Модель.', { ...o, chan: true, model: true });
+    return E('У TokenRouter сейчас нет доступного поставщика для модели ' + who + '. Повтори чуть позже или выбери другую модель в настройках → Модель.', { ...o, chan: true, model: true, retry: true, wait: true, why: 'нет свободного поставщика для модели ' + who });
   if (status === 404 || /model_not_found|model[\s\S]{0,40}not (found|supported|available|exist)|unknown model|does not exist|invalid model/i.test(all))
     return E('TokenRouter не знает модель ' + who + tail + '. Выбери модель из списка в настройках → Модель.', { ...o, model: true });
   if (status === 429 || status === 529 || /rate.?limit|too many requests|concurren|overloaded|capacity|请求数限制|并发/i.test(all))
-    return E('TokenRouter: слишком много запросов одновременно или модель перегружена — подожду и повторю. Сколько запросов можно делать одновременно, у TokenRouter зависит от баланса (до $10 — 5).', { ...o, retry: true, ...(waitMs ? { waitMs } : { wait: true }) });
+    return E('TokenRouter: слишком много запросов одновременно или модель перегружена. Сколько запросов можно делать одновременно, у TokenRouter зависит от баланса (до $10 — 5).', { ...o, retry: true, ...(waitMs ? { waitMs } : { wait: true }), why: 'слишком много запросов или модель ' + who + ' перегружена (HTTP ' + status + ')' });
   if (status === 403) return E('TokenRouter не пустил запрос' + tail + '. Проверь ключ и его права в консоли tokenrouter.com → API Keys.', o);
-  if (status >= 500) return E('TokenRouter или поставщик модели сейчас не отвечает (HTTP ' + status + ') — пробую снова.', { ...o, retry: true });
+  /* 5xx: у шлюза или у поставщика модели сбой (bad_response_status_code — поставщик за шлюзом ответил ошибкой, «Service
+     temporarily unavailable» — он перегружен или на обслуживании). Это проходит само — ждём и повторяем */
+  if (status >= 500) {
+    const up = /bad_response_status_code|temporarily unavailable|upstream|do_request_failed|上游|overload|busy/i.test(all);
+    return E((up ? 'Поставщик модели ' + who + ' за TokenRouter временно недоступен' : 'TokenRouter сейчас не отвечает') + ' (HTTP ' + status + ')' + tail + '.',
+      { ...o, retry: true, wait: true, ...(waitMs ? { waitMs } : {}), why: (up ? 'поставщик модели ' + who + ' временно недоступен' : 'TokenRouter не отвечает') + ' (HTTP ' + status + ')' });
+  }
   if (status === 400) return E('TokenRouter не принял запрос' + tail + '.', o);
   return E('TokenRouter: ' + (g.msg || g.type || 'HTTP ' + status), o);
 }
@@ -410,11 +416,17 @@ const FIX = new Map();
    rs — размышления, которые агент хранит у ответа и возвращает в следующих шагах той же модели (oc — Chat Completions,
    Messages, Responses; ag — Gemini). Ужимает переписку, если не влезла; временные сбои повторяет сам (пока
    пользователь ничего не увидел). Ключ не принят — ошибка с auth */
-export async function turn({ key, model, sys = '', tools = [], msgs = [], think, effort, conv, signal, onText }) {
+/* временные сбои (5xx, нет свободного поставщика, 429, обрыв связи) — терпеливо: паузы растут, всего около 5 минут.
+   Короткий вопрос (название чата) — не дольше пары попыток */
+export const WAITS = [3000, 6000, 10000, 15000, 20000, 30000, 45000, 60000, 60000, 60000];
+/* та же модель под другим id (версия с датой, -free, -highspeed…) — её можно предложить, если эта не отвечает */
+const baseId = id => String(id || '').toLowerCase().replace(/(\d)-(\d)(?=$|[-:])/g, '$1.$2').replace(/(:free|-free)$/, '').replace(/-(hy|neurospark|highspeed|ultraspeed|exp|preview|beta|latest)$/, '').replace(/-\d{4,6}$/, '');
+export const twinsOf = id => { const b = baseId(id); return (last?.list || []).filter(m => m.id !== id && baseId(m.id) === b).map(m => m.id); };
+export async function turn({ key, model, sys = '', tools = [], msgs = [], think, effort, conv, signal, onText, onNote, patient = true }) {
   if (!last?.live || !last.list.some(m => m.id === model)) await models(key).catch(() => {});
   const info0 = modelInfo(model);
   const order = FIX.has(model) ? [FIX.get(model), ...info0.protos.filter(p => p !== FIX.get(model))] : info0.protos;
-  let pi = 0, shrink = 0, extra = true, sigs = true, noCap = false, small = false, tries = 0, wasted = 0, fixes = 0, chan = 0;
+  let pi = 0, shrink = 0, extra = true, sigs = true, noCap = false, small = false, tries = 0, wasted = 0, fixes = 0, waited = 0;
   for (;;) {
     const proto = order[pi], pl = OC.plan(info0, think, effort);
     const cap = capOf(info0, proto, pl.on, small);
@@ -506,16 +518,26 @@ export async function turn({ key, model, sys = '', tools = [], msgs = [], think,
           }
           if (bad.length === 1) e.human = e.message = 'Модель не приняла описание инструмента «' + (bad[0].function || bad[0]).name + '». Выключи его: настройки → Инструменты.';
         }
-        /* нет поставщика для модели прямо сейчас — подождём и спросим ещё раз */
-        if (e.chan && chan < 1) { chan++; await sleep(4000, signal); if (signal?.aborted) throw signal.reason; continue; }
       }
       const net = !e.human && (e instanceof TypeError || idle.signal.aborted || e.name === 'AbortError');
-      if (((net && !idle.signal.aborted) || e.retry) && !streamed && tries < 3) {
-        const w = e.waitMs ? Math.min(e.waitMs + 500, 66000) : (e.wait ? [5000, 15000, 30000] : [2000, 8000, 20000])[tries];
-        tries++;
+      const transient = ((net && !idle.signal.aborted) || e.retry) && !streamed;
+      /* «нет свободного поставщика» бывает и навсегда (модель не включена для аккаунта) — его ждём недолго */
+      if (transient && tries < (!patient ? 2 : e.chan ? 3 : WAITS.length)) {
+        const w = e.waitMs ? Math.min(e.waitMs + 500, 66000) : WAITS[tries];
+        const why = e.why || (net ? 'нет связи с TokenRouter' : 'TokenRouter не ответил');
+        /* в журнал — не на каждую попытку: в начале и изредка потом, чтобы было видно, что задача жива */
+        if (tries === 0) onNote?.('TokenRouter: ' + why + ' — жду и повторяю (до 5 минут). Остановить — «Стоп».');
+        else if (tries === 4 || tries === 7) onNote?.('TokenRouter: ' + why + ' — всё ещё жду, попытка ' + (tries + 2) + ' из ' + (WAITS.length + 1) + '.');
+        tries++; waited += w;
         await sleep(w, signal);
         if (signal?.aborted) throw signal.reason;
         continue;
+      }
+      /* ждали долго и не дождались — честно: что случилось, сколько ждали и что можно сделать */
+      if (transient && patient && tries) {
+        const tw = twinsOf(model).slice(0, 2), min = Math.max(1, Math.round(waited / 60000));
+        throw E('TokenRouter: ' + (e.why || (net ? 'нет связи' : 'сбой')) + ' — не прошло за ' + min + ' мин ожидания (' + (tries + 1) + ' попыток). Нажми «Повторить» чуть позже или выбери другую модель в настройках → Модель'
+          + (tw.length ? ' (та же модель через другой канал: ' + tw.join(', ') + ')' : '') + '.', { detail: e.detail || (net ? netHuman(e) : ''), retry: false });
       }
       if (net) throw E(idle.signal.aborted ? idleText('TokenRouter') : netHuman(e), { detail: '' });
       throw e;
@@ -525,6 +547,6 @@ export async function turn({ key, model, sys = '', tools = [], msgs = [], think,
 
 /* короткий вопрос без инструментов (название чата): та же модель, без размышления */
 export async function ask({ key, model, prompt, signal }) {
-  const r = await turn({ key, model, think: false, effort: '', msgs: [{ role: 'user', content: prompt }], conv: 'title:' + rid(6), signal });
+  const r = await turn({ key, model, think: false, effort: '', msgs: [{ role: 'user', content: prompt }], conv: 'title:' + rid(6), signal, patient: false });
   return r.text;
 }
