@@ -29,11 +29,12 @@ import * as OC from './opencode.js';
 import * as CO from './coarena.js';
 import * as DSA from './dsapi.js';
 import * as NV from './nvidia.js';
+import * as GM from './gemini.js';
 import { tokens } from './ext.js';
 
 const BODY_MAX = 64 * 2 ** 20, IMG_MAX = 20 * 2 ** 20;
 const sleep = (ms, sig) => new Promise(ok => { const t = setTimeout(ok, ms); sig?.addEventListener('abort', () => { clearTimeout(t); ok(); }, { once: true }); });
-const isAdapter = b => isQwen(b) || isDeepSeek(b) || KR.isKiro(b) || AG.isAntigravity(b) || OC.isOpencode(b);
+const isAdapter = b => isQwen(b) || isDeepSeek(b) || KR.isKiro(b) || AG.isAntigravity(b) || OC.isOpencode(b) || GM.isGemini(b);
 const isWeb = b => isQwen(b) || isDeepSeek(b);
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 const now = () => Math.floor(Date.now() / 1000);
@@ -476,6 +477,8 @@ async function adapter(res, X, { chat, prov, model, think, body, label, legacy }
   if (AG.isAntigravity(base) && re) effort = AG.EFFORTS.includes(re) ? re : re === 'none' ? 'minimal' : EFFORT_MAP[re] || '';
   /* OpenCode: уровни как у моделей (none — «без размышления», если модель так умеет) */
   if (OC.isOpencode(base) && re) effort = OC.EFFORTS.includes(re) ? re : EFFORT_MAP[re] || '';
+  /* Google: уровни Gemini (minimal…xhigh); none — самый низкий, какой есть у модели (у Gemini 3+ размышление не выключается) */
+  if (GM.isGemini(base) && re) { effort = GM.EFFORTS.includes(re) ? re : re === 'none' ? 'minimal' : re === 'max' ? 'xhigh' : EFFORT_MAP[re] || ''; if (re !== 'none') think = true; }
   const scope = sha([X.k.uid, base, model].join('|'));
   const full = applyMemo(hist, scope);
   /* id беседы для кэша провайдера: от клиента (user, X-Session-Id) или по началу беседы */
@@ -515,7 +518,7 @@ async function adapter(res, X, { chat, prov, model, think, body, label, legacy }
   text = sent;
   /* запоминаем чат на сайте и подписи размышлений — по тому ответу, который получит (и пришлёт обратно) клиент */
   if (r.qw || r.ds || r.rs) memoPut(step(full, { role: 'assistant', content: text || null, ...(calls.length ? { tool_calls: calls } : {}) }),
-    { ...(r.qw ? { qw: r.qw } : {}), ...(r.ds ? { ds: r.ds } : {}), ...(r.rs && (AG.isAntigravity(base) || OC.isOpencode(base)) ? { rs: r.rs } : {}) });
+    { ...(r.qw ? { qw: r.qw } : {}), ...(r.ds ? { ds: r.ds } : {}), ...(r.rs && (AG.isAntigravity(base) || OC.isOpencode(base) || (GM.isGemini(base) && !hit)) ? { rs: r.rs } : {}) });
   const finish = calls.length ? (body.functions && !body.tools ? 'function_call' : 'tool_calls') : 'stop';
   const outTok = tokens(text + JSON.stringify(calls));
   const used = +r.used || 0;

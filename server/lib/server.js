@@ -36,6 +36,7 @@ import * as AC from './access.js';
 import * as PX from './proxy.js';
 import { fsCmd, fsGet, fsUpload, agentInfo, runCmd } from './runner-client.js';
 import * as AK from './apikeys.js';
+import * as GM from './gemini.js';
 import { handleGateway, modelList } from './gateway.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -229,7 +230,7 @@ const pubSettings = c => {
     ocCli: OCC.available(),
     zcLogin: zcAuth ? { how: zcAuth.how || '', email: zcAuth.email || '', site: zcAuth.site || '' } : null,
     ...pausePub(provsOf(S)[normBase(S.base || DEF_SETTINGS.base)]), maxPause: MAX_PAUSE,
-    provs: Object.entries(provsOf(S)).map(([base, p]) => ({ base, model: p.model || '', hasKey: !!p.key, ...(p.pause || p.pauseSec ? pausePub(p) : {}) })) };
+    provs: Object.entries(provsOf(S)).map(([base, p]) => ({ base, model: p.model || '', hasKey: !!p.key, ...(p.pause || p.pauseSec ? pausePub(p) : {}), ...(p.gm ? { gm: p.gm } : {}) })) };
 };
 function putSettings(c, b) {
   const s = c.set.v, steps = b.maxSteps === undefined ? undefined : Math.round(+b.maxSteps);
@@ -263,7 +264,7 @@ function putSettings(c, b) {
   /* Kiro, Antigravity, Z Code и OpenCode: доступ приходит только входом (kiroLogin / agLogin / zcLogin / ocLogin, «Токен вручную») — вписанное в поле ключа не берём */
   else if (KR.isKiro(cur) || AG.isAntigravity(cur) || ZC.isZcode(cur) || OC.isOpencode(cur)) { if (moved) s.key = P[cur]?.key || ''; }
   /* токен Qwen и DeepSeek вставляют как попало (Bearer, cookie, JSON из localStorage) — храним только сам токен; JWT бывает длинным */
-  else if (typeof b.key === 'string' && b.key.trim()) s.key = QW.isQwen(cur) ? QW.parseToken(b.key).slice(0, 8000) : DS.isDeepSeek(cur) ? DS.parseToken(b.key).slice(0, 8000) : CO.isCoarena(cur) ? CO.parseKey(b.key) : DSA.isDsApi(cur) ? DSA.parseKey(b.key) : NV.isNvidia(cur) ? NV.parseKey(b.key) : b.key.trim().slice(0, 500);
+  else if (typeof b.key === 'string' && b.key.trim()) s.key = QW.isQwen(cur) ? QW.parseToken(b.key).slice(0, 8000) : DS.isDeepSeek(cur) ? DS.parseToken(b.key).slice(0, 8000) : CO.isCoarena(cur) ? CO.parseKey(b.key) : DSA.isDsApi(cur) ? DSA.parseKey(b.key) : NV.isNvidia(cur) ? NV.parseKey(b.key) : GM.isGemini(cur) ? GM.parseKey(b.key).slice(0, 500) : b.key.trim().slice(0, 500);
   else if (moved) s.key = P[cur]?.key || '';
   if (b.model !== undefined) s.model = String(b.model).trim().slice(0, 200) || DEF_SETTINGS.model;
   else if (moved && P[cur]?.model) s.model = P[cur].model;
@@ -272,7 +273,7 @@ function putSettings(c, b) {
   if (b.stepLimit !== undefined) s.stepLimit = !!b.stepLimit;
   if (b.think !== undefined) s.think = !!b.think;
   /* уровень размышления (Coarena): '' — как решит модель */
-  if (b.effort !== undefined) { const e = String(b.effort || ''); if (e && !CO.EFFORTS.includes(e) && !KR.EFFORTS.includes(e) && !AG.EFFORTS.includes(e) && !OC.EFFORTS.includes(e) && !DSA.EFFORTS.includes(e) && !NV.EFFORTS.includes(e)) throw new HttpErr(400, 'Неизвестный уровень размышления'); s.effort = e; }
+  if (b.effort !== undefined) { const e = String(b.effort || ''); if (e && !CO.EFFORTS.includes(e) && !KR.EFFORTS.includes(e) && !AG.EFFORTS.includes(e) && !OC.EFFORTS.includes(e) && !DSA.EFFORTS.includes(e) && !NV.EFFORTS.includes(e) && !GM.EFFORTS.includes(e)) throw new HttpErr(400, 'Неизвестный уровень размышления'); s.effort = e; }
   if (steps !== undefined) s.maxSteps = steps;
   /* субагент по умолчанию: '' — как у главного агента (провайдер и модель), лимит шагов — от 1 до MAX_SUB_STEPS */
   if (b.subProvider !== undefined) {
@@ -291,6 +292,9 @@ function putSettings(c, b) {
     P[cur] = { key: s.key || '', model: s.model || DEF_SETTINGS.model,
       ...(b.pause !== undefined ? { pause: !!b.pause } : pv.pause ? { pause: true } : {}),
       ...(pSec !== undefined ? { pauseSec: pSec } : pv.pauseSec ? { pauseSec: pv.pauseSec } : {}) };
+    /* Google: инструменты Google, кэш, скорость, свои лимиты — у провайдера (только отличия от умолчаний) */
+    const gm = b.gm !== undefined && GM.isGemini(cur) ? GM.saveOpts(b.gm) : pv.gm;
+    if (gm && Object.keys(gm).length) P[cur].gm = gm;
     if (!P[cur].pause) delete P[cur].pause;
     const ks = Object.keys(P); while (ks.length > MAX_PROVS) delete P[ks.shift()];
   }
@@ -373,6 +377,12 @@ async function models(c, b) {
   if (NV.isNvidia(base)) {
     try { return await NV.check(String(b.key || '').trim() ? NV.parseKey(b.key) : key); }
     catch (e) { throw new HttpErr(e.status === 401 || e.status === 403 ? e.status : 502, e.human || e.message || 'NVIDIA не отвечает', { human: true, ...(e.status ? { upstream: e.status } : {}) }); }
+  }
+  /* Google (Gemini API): модели по ключу (models.list — что умеют, контекст), цены, свои счётчики лимитов на модель
+     (Google остаток не сообщает) и когда сбросятся сутки. Ключ из поля — как вставили (AIza…, GEMINI_API_KEY=…) */
+  if (GM.isGemini(base)) {
+    try { return await GM.check(String(b.key || '').trim() ? GM.parseKey(b.key) : key, provsOf(S)[base]?.gm); }
+    catch (e) { throw new HttpErr(e.status === 401 || e.status === 403 ? e.status : e.status === 429 ? 429 : 502, e.human || e.message || 'Google не отвечает', { human: true, ...(e.status ? { upstream: e.status } : {}) }); }
   }
   /* Coarena: модели с уровнями размышления — из открытого каталога, ключ и остаток дневного лимита — по /limits */
   if (CO.isCoarena(base)) {

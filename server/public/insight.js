@@ -170,6 +170,9 @@ dialog.ins{max-width:600px;height:min(780px,88dvh)}
 .ins-tr .vl b{font-weight:400;color:var(--err)}
 .ins-mb{grid-column:1/-1;height:6px;background:var(--line)}
 .ins-mb i{display:block;height:100%;min-width:2px;background:var(--c-res)}
+/* лимиты модели: полоса — сколько уже потрачено (зелёная → жёлтая → красная) */
+.ins-tr .vl b[data-lv=ok]{color:var(--fg)}.ins-tr .vl b[data-lv=warn]{color:var(--p4)}
+.ins-q i{background:var(--ok)}.ins-q[data-lv=warn] i{background:var(--p4)}.ins-q[data-lv=bad] i{background:var(--err)}
 .ins-more{display:block;margin:14px 0 0;padding:6px 0 2px;color:var(--mut);font:var(--n-lbl);text-transform:var(--n-up);letter-spacing:var(--n-ls)}
 
 /* контекст: состав, тяжёлые записи, рост */
@@ -443,6 +446,7 @@ ${T.cin ? row('из них взято из кэша', num(T.hit), 'sub', `<small
 ${row('Выход — написано моделью', q + num(T.out))}
 ${T.rs ? row('из них размышления', (T.est ? AP : '') + num(T.rs), 'sub') : ''}
 ${row('В среднем на шаг', 'вх ' + kf(T.calls ? T.in / T.calls : 0) + ' · вых ' + kf(T.calls ? T.out / T.calls : 0))}
+${T.usd != null ? row('Стоимость', usdf(T.usd), '', T.saved > 0 ? `<small>кэш сберёг ${usdf(T.saved)}</small>` : '') : ''}
 ${S ? row('Помощники (субагенты)', kf(S.in + S.out), '', `<small>${cnt(S.calls, 'вызов', 'вызова', 'вызовов')}</small>`) : ''}
 </dl>
 <p class="ins-fn">Вход считается по всем запросам: каждый шаг заново отправляет модели весь разговор, поэтому он намного больше, чем занято в окне.${T.est ? ` Точные числа не пришли у ${cnt(T.est, 'шага', 'шагов', 'шагов')} из ${num(T.calls)} — они оценены по размеру текста (≈).` : ''}</p></section>`;
@@ -461,13 +465,44 @@ ${by.length > shown.length ? `<button class="ins-more" type="button" data-k="all
 <p class="ins-fn">В конце строки — сколько токенов окна заняли результаты инструмента.</p></section>`;
 }
 
+/* деньги: $0,0042 · $0,13 · $12,40 */
+const usdf = x => { x = Math.max(0, +x || 0); return '$' + (x === 0 ? '0' : x < 0.01 ? x.toFixed(4) : x < 1 ? x.toFixed(3) : x.toFixed(2)).replace('.', ','); };
+/* лимиты модели: Google — свой счёт против потолков (Google остаток не сообщает), Antigravity — доля, что осталась */
+function quotaHTML(d) {
+  const Q = d.quota;
+  if (!Q) return '';
+  const row = (name, used, lim, fmt, tail) => {
+    const p = lim > 0 ? Math.min(1, used / lim) : 0, lvl = lim > 0 ? lv(p) : 'ok';
+    return `<li><span class="nm">${esc(name)}</span><span class="vl">${lim > 0 ? `<b data-lv="${lvl}">${fmt(used)}</b> из ${fmt(lim)}` : fmt(used) + ' · потолок неизвестен'}${tail ? ' · ' + esc(tail) : ''}</span>`
+      + (lim > 0 ? `<div class="ins-mb ins-q" data-lv="${lvl}"><i style="width:${Math.max(used ? 2 : 0, Math.round(p * 100))}%"></i></div>` : '') + '</li>';
+  };
+  if (Q.kind === 'frac') {
+    const left = Math.round(Math.max(0, Math.min(1, +Q.left || 0)) * 100);
+    return `<section class="ins-c"><header class="ins-h"><span>Лимит модели</span><em>${esc(Q.model)}</em></header>
+<ul class="ins-tr"><li><span class="nm">Осталось</span><span class="vl"><b data-lv="${left < 10 ? 'bad' : left < 40 ? 'warn' : 'ok'}">${left}%</b>${Q.reset && left < 100 ? ' · полный в ' + esc(when(Q.reset)) : ''}</span>
+<div class="ins-mb ins-q"><i style="width:${left}%"></i></div></li></ul></section>`;
+  }
+  const n = x => num(x), k = x => kf(x), now = clock();
+  const freeIn = Q.rpm && Q.rpm.free > now ? 'освободится через ' + dur(Q.rpm.free - now) : '';
+  const stop = Q.stop > now ? `<p class="ins-fn"><b>Google остановил запросы</b> до ${esc(when(Q.stop))} — лимит исчерпан.</p>` : '';
+  const tier = { free: 'Free', t1: 'Tier 1', t2: 'Tier 2', t3: 'Tier 3', paid: 'платный' }[Q.tier] || '';
+  const speed = { flex: 'экономная скорость', priority: 'быстрая скорость' }[Q.speed] || '';
+  return `<section class="ins-c"><header class="ins-h"><span>Лимиты Google</span><em>${esc([Q.model, tier, speed].filter(Boolean).join(' · '))}</em></header>${stop}
+<ul class="ins-tr">
+${row('Запросы в минуту', Q.rpm.used, Q.rpm.lim, n, Q.rpm.lim > 0 && Q.rpm.used >= Q.rpm.lim ? freeIn : '')}
+${row('Токены в минуту', Q.tpm.used, Q.tpm.lim, k)}
+${row('Запросы за сутки', Q.day.used, Q.day.lim, n, Q.day.lim > 0 ? 'осталось ' + n(Math.max(0, Q.day.lim - Q.day.used)) : '')}
+</ul>
+<p class="ins-fn">Google не сообщает, сколько осталось, — считает Personal Computer по своим запросам с этого ключа. Потолки — ${Q.day.src === 'user' || Q.rpm.src === 'user' ? 'из настроек' : 'из ответов Google, когда лимит кончался,'} (точные — на aistudio.google.com/rate-limit). Сутки сбрасываются в полночь по тихоокеанскому времени — в ${esc(when(Q.day.reset))}.${Q.price ? ` Цена: ${usdf(Q.price.in)} вход, ${usdf(Q.price.out)} ответ, ${usdf(Q.price.hit)} из кэша за 1M токенов.` : ''}</p></section>`;
+}
+
 function ovHTML(d) {
   /* совсем пустой чат (именно такой открывается после запуска) — одна спокойная карточка вместо рядов прочерков */
   if (!d.ctx.total && !d.tot && !d.by.length && !d.tasks.length) {
     return `<section class="ins-c"><div class="ins-nd"><b>Пока пусто</b>В этом чате ещё ничего не было. Напиши Personal Computer — и здесь появится, сколько токенов потрачено и насколько заполнено окно.</div>
 <p class="ins-fn">Шаги — задачи и вызовы инструментов по порядку. Контекст — из чего состоит окно. Мысли — ход рассуждений модели.</p></section>`;
   }
-  return gaugeHTML(d) + tilesHTML(d) + tokensHTML(d) + toolsHTML(d, isOn('allT', false));
+  return gaugeHTML(d) + tilesHTML(d) + quotaHTML(d) + tokensHTML(d) + toolsHTML(d, isOn('allT', false));
 }
 
 /* вкладка «Контекст» */
