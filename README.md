@@ -35,7 +35,7 @@ curl -fsSL https://raw.githubusercontent.com/RamadanIU/Agent-Mochi/HEAD/install.
     https://203-0-113-7.sslip.io/?invite=k3x9-p2mf-q8wd
 ```
 
-Дальше: **Настройки → Модель** — провайдер (OpenAI, Qwen и DeepSeek по токену аккаунта, [Kiro](#kiro-kirodev-по-аккаунту) — вход через Google в один клик, [Antigravity](#antigravity-google-по-аккаунту) — Gemini и Claude по Google-аккаунту, [OpenCode](#opencode-opencodeai-по-api-ключу) — модели Zen и подписки Go по API-ключу OpenCode, OpenRouter, Ollama Cloud, JustWoker, LM Studio или «Другой» — любой OpenAI-совместимый адрес, например свой Ollama `http://localhost:11434/v1`) и ключ. Ключ хранится на сервере и в браузер не возвращается.
+Дальше: **Настройки → Модель** — провайдер (OpenAI, Qwen и DeepSeek по токену аккаунта, [Kiro](#kiro-kirodev-по-аккаунту) — вход через Google в один клик, [Antigravity](#antigravity-google-по-аккаунту) — Gemini и Claude по Google-аккаунту, [OpenCode](#opencode-opencodeai-по-api-ключу) — модели Zen и подписки Go по API-ключу OpenCode, [TokenRouter](#tokenrouter-tokenroutercom-по-api-ключу) — Claude, GPT, Gemini, DeepSeek и другие по одному ключу, OpenRouter, Ollama Cloud, JustWoker, LM Studio или «Другой» — любой OpenAI-совместимый адрес, например свой Ollama `http://localhost:11434/v1`) и ключ. Ключ хранится на сервере и в браузер не возвращается.
 
 **Модель** выбирается в окне: кнопка **«Список»** справа от поля «Модель» (или стрелка вниз в самом поле). В окне — поиск по имени и id (совпадения подсвечены, точные и начинающиеся с запроса — выше), фильтры **«Бесплатные»**, **«Картинки»**, **«Размышляют»** (показываются, только если в списке есть такие модели), группы по владельцу (`anthropic/`, `meta/`, … — у OpenRouter, NVIDIA и других) и пометки у каждой модели: бесплатная, видит картинки, размышляет, «без инструментов», контекст, а у Kiro и Antigravity — расход кредитов и остаток лимита. Текущая модель отмечена галочкой, окно открывается сразу на ней. Клавиатура: ↑ ↓ — выбрать, Enter — подтвердить, Esc — очистить поиск и закрыть. «Обновить список» запрашивает модели у провайдера заново. Нужной модели нет в списке — впиши её имя в поиск или прямо в поле: строка «Использовать …» подставит его как есть. Так же — «Модель по умолчанию» у субагентов.
 
@@ -429,9 +429,42 @@ sudo personalcomputer browser       # браузер на сервере для 
 * Адрес API модели берём из каталога, только если он на самом opencode.ai: ключ не уйдёт на чужой адрес.
 * Прежний вход в аккаунт OpenCode (код устройства) больше не поддерживается: после обновления он стирается сам — вставь API-ключ. Клиент OpenCode на сервере тоже больше не нужен — `personalcomputer update` его удаляет.
 
+### TokenRouter (tokenrouter.com) по API-ключу
+
+Провайдер **«TokenRouter»**: [TokenRouter](https://www.tokenrouter.com) — единый API к моделям разных компаний (Claude, GPT, Gemini, DeepSeek, GLM, Kimi, Qwen, Grok, MiniMax, MiMo…) по **одному API-ключу**, оплата — с баланса в долларах. Всё сделано по [документации TokenRouter](https://www.tokenrouter.com/docs). Если в настройках → Сервер включён прокси, запросы идут через него.
+
+1. Создай API-ключ в консоли [tokenrouter.com](https://www.tokenrouter.com) → API Keys. Он начинается с `sk-`.
+2. Настройки → Модель → Провайдер «TokenRouter». Вставь ключ в поле «API ключ»: подойдёт и `Bearer sk-…`, и строка `TOKENROUTER_API_KEY=…` / `ANTHROPIC_AUTH_TOKEN=…`. Адрес — `https://api.tokenrouter.com/v1`; адрес без `/v1` (как в настройке Claude Code) тоже подходит.
+3. Сервер проверит ключ и покажет модели, доступные этому ключу (`/v1/models`). Без ключа видно открытый каталог с ценами (`/api/pricing`). Под моделью: цена за миллион токенов (вход / ответ, чтение кэша, цена за запрос или «бесплатно»), видит ли модель картинки и PDF, думает ли, контекст, **сколько потрачено ключом и сколько на нём осталось** (`/api/usage/token`). То же — в сводке по долгому нажатию на компьютер, вместе со стоимостью каждого шага.
+
+* **Каждая модель — в своём родном формате.** У каждой модели TokenRouter свой набор форматов (`supported_endpoint_types` в каталоге), и Personal Computer зовёт её родным:
+  * **Messages** (`/v1/messages`, Anthropic) — Claude: подписанные размышления возвращаются модели в цепочке инструментов; **кэш промпта** (`cache_control`) делает длинные задачи дешевле; глубина — `thinking: adaptive` + `effort`;
+  * **Responses** (`/v1/responses`, OpenAI) — GPT: `reasoning.effort`, зашифрованные размышления между шагами, `prompt_cache_key` — свой на чат (чтобы чаще срабатывал кэш);
+  * **generateContent** (`/v1beta/models/…`, Gemini) — подписи размышлений, `thinkingLevel`;
+  * **Chat Completions** (`/v1/chat/completions`) — DeepSeek, GLM, Kimi, Qwen, MiniMax и остальные: размышление включается их собственным переключателем (`thinking` / `enable_thinking`), а `reasoning_content` возвращается той же модели (иначе DeepSeek отвечает 400).
+
+  Если шлюз не принял формат, запрос сам повторяется в следующем из набора модели, и дальше модель сразу зовётся тем форматом, который сработал.
+* **Только текстовые модели.** Генерация картинок и видео, озвучка и эмбеддинги в выбор модели агента не попадают. Эмбеддинги TokenRouter доступны через [`/v1/embeddings`](#api-для-других-проектов-openai-совместимый).
+* **Размышление и глубина** — из умений выбранной модели. Модели, которые думают всегда (Gemini, GPT Pro, Codex…), переключатель не выключает; у моделей без размышления он не включается.
+* **Стоимость** считается по точным токенам из ответа и ценам TokenRouter: обычный вход, чтение и запись кэша, ответ, многоуровневые цены по длине запроса, цена за запрос.
+* **Ошибки — по-человечески**, по кодам шлюза (TokenRouter построен на New API):
+  * «ключ не принят / истёк / выключен»;
+  * «у ключа кончился его лимит расходов»;
+  * «на балансе не хватает денег»;
+  * «ключу не разрешена модель»;
+  * «нет доступного поставщика для модели»;
+  * «разговор не помещается в модель».
+
+  Request id убирается из текста ошибки, но остаётся в подробностях, чтобы по нему могла помочь поддержка. Баланс и ключ повторять бесполезно, о них сообщаем сразу. Перегрузку и «слишком много одновременных запросов» (их число у TokenRouter зависит от баланса: до $10 — 5) пережидаем: соблюдаем `Retry-After` и повторяем.
+* **Резерв оплаты.** Шлюз заранее резервирует оплату под потолок ответа, поэтому при маленьком балансе большой `max_tokens` может не пройти. Тогда запрос сам повторяется с потолком поменьше.
+* Не принятые моделью настройку размышления, подписи или схему инструмента поправляем и повторяем, пока пользователь ещё ничего не увидел.
+* **Баланс кошелька** TokenRouter отдаёт только ключу управления (Management Key). У него больше прав, чем нужно агенту, поэтому его здесь не просят: баланс смотри в консоли. Под моделью — расход и остаток самого API-ключа.
+* Контекст и умения моделей (картинки, PDF) TokenRouter не сообщает. Они взяты из открытого каталога [models.dev](https://models.dev) (снимок на декабрь 2026); для незнакомой модели контекст не известен, и его можно задать в сводке.
+* Ключ уходит только на `api.tokenrouter.com`, заголовком `Authorization: Bearer`.
+
 ## API для других проектов (OpenAI-совместимый)
 
-Всё, что настроено в Personal Computer, — OpenAI, DeepSeek API, NVIDIA Build, OpenRouter, Ollama, LM Studio, Coarena, свои адреса, а ещё Qwen, DeepSeek, Kiro, Antigravity и Z Code по аккаунту и OpenCode по API-ключу — доступно другим программам через **один OpenAI-совместимый адрес** и **твой API-ключ**. Подходит всё, что умеет OpenAI API: SDK `openai` (Python, JavaScript), LangChain, LlamaIndex, Open WebUI, LibreChat, Cursor, Continue, n8n, свои скрипты.
+Всё, что настроено в Personal Computer, — OpenAI, DeepSeek API, NVIDIA Build, OpenRouter, Ollama, LM Studio, Coarena, свои адреса, а ещё Qwen, DeepSeek, Kiro, Antigravity и Z Code по аккаунту, OpenCode и TokenRouter по API-ключу — доступно другим программам через **один OpenAI-совместимый адрес** и **твой API-ключ**. Подходит всё, что умеет OpenAI API: SDK `openai` (Python, JavaScript), LangChain, LlamaIndex, Open WebUI, LibreChat, Cursor, Continue, n8n, свои скрипты.
 
 **Настройки → Сервер → «API для других проектов»:**
 
@@ -462,12 +495,12 @@ curl https://203-0-113-7.sslip.io/v1/chat/completions \
 
 | `model` | Что значит |
 |---|---|
-| `kiro/claude-sonnet-4.5`, `antigravity/gemini-3-flash`, `opencode/claude-sonnet-5-5`, `opencode/go/glm-5.3`, `openai/gpt-4o-mini` | провайдер (его id) и модель — так надёжнее всего |
+| `kiro/claude-sonnet-4.5`, `antigravity/gemini-3-flash`, `opencode/claude-sonnet-5-5`, `opencode/go/glm-5.3`, `tokenrouter/anthropic/claude-sonnet-5.5`, `openai/gpt-4o-mini` | провайдер (его id) и модель — так надёжнее всего |
 | `openrouter/anthropic/claude-sonnet-4` | у OpenRouter в id модели свой `/` — провайдер всё равно первым |
 | `gpt-4o-mini` | просто модель — шлюз найдёт провайдера, у которого она есть (сначала — провайдер модели ключа, потом — агента) |
 | `kiro`, `deepseek` | только провайдер — модель, сохранённая для него в настройках |
 | `default` или без `model` | модель по умолчанию у ключа, а если её нет — та же, что у агента |
-| `…:thinking` | с размышлениями (Qwen, DeepSeek, Kiro, OpenCode); то же — `reasoning_effort` в запросе |
+| `…:thinking` | с размышлениями (Qwen, DeepSeek, Kiro, OpenCode, TokenRouter); то же — `reasoning_effort` в запросе |
 | `deepseek-api/deepseek-flash`, `deepseek-api/deepseek-v4-pro` | официальный DeepSeek API: тело запроса — как есть (`thinking`, `reasoning_effort`, `response_format`…); `…:thinking` — `thinking: enabled` |
 | `nvidia/<владелец>/<модель>` или просто `<владелец>/<модель>` | NVIDIA Build, например `nvidia/moonshotai/kimi-k3.1-pro` или `nvidia/nemotron-3.5-super-vl-120b-a12b`. `reasoning_effort` и `…:thinking` переводятся в то, что понимает модель; `max_completion_tokens` → `max_tokens`; очередь NVIDIA (202) ждём сами. Embeddings: `nvidia/nvidia/nv-embedqa-…` (`input_type` по умолчанию — `query`) |
 | `google/gemini-4-hydrogen`, `google/gemini-3.6-flash` | Google (Gemini API): `reasoning_effort` → уровень размышления Gemini (`none` — самый низкий у модели, `max` — очень высокий); подписи размышлений шлюз помнит сам; встроенные инструменты Google — как в настройках провайдера |
@@ -479,14 +512,14 @@ curl https://203-0-113-7.sslip.io/v1/chat/completions \
 
 * **`POST /v1/chat/completions`** — потоком (SSE) и целиком; `stream_options.include_usage`; инструменты (`tools`, `tool_choice`, а также старые `functions`/`function_call`); картинки (`image_url` — `data:` или ссылка) и PDF (`file` с `file_data`); размышления — в `reasoning_content`; `response_format` (`json_object`, `json_schema`); `stop`.
 * **`POST /v1/completions`** — старый формат (`prompt` → текст).
-* **`POST /v1/embeddings`** — у OpenAI-совместимых провайдеров (у Qwen, DeepSeek, Kiro, Antigravity, OpenCode и Google embeddings нет).
+* **`POST /v1/embeddings`** — у OpenAI-совместимых провайдеров (у Qwen, DeepSeek, Kiro, Antigravity, OpenCode и Google embeddings нет); у TokenRouter — его модели эмбеддингов, например `tokenrouter/openai/text-embedding-3-large`.
 * **`GET /v1/models`**, **`GET /v1/models/{id}`**.
 * Ключ — `Authorization: Bearer sk-pc-…` (подходят и `x-api-key`, и `api-key`). CORS открыт: можно звать из браузера с любого сайта (cookie не используются, только ключ).
 
-**Как идут запросы.** К обычным OpenAI-совместимым провайдерам — **прозрачно**: тело запроса уходит как есть (`temperature`, `max_tokens`, `top_p`, `seed`, `logprobs`, `response_format`…), подставляются только модель и ключ провайдера; поток ответа — байт в байт. Перегрузку провайдера (502/503/504) шлюз переживает сам: повторяет, пока клиент ничего не получил. **Qwen, DeepSeek, Kiro, Antigravity и OpenCode** — через те же адаптеры, что у агента: доступ обновляется сам, инструменты и картинки переводятся в их формат.
+**Как идут запросы.** К обычным OpenAI-совместимым провайдерам — **прозрачно**: тело запроса уходит как есть (`temperature`, `max_tokens`, `top_p`, `seed`, `logprobs`, `response_format`…), подставляются только модель и ключ провайдера; поток ответа — байт в байт. Перегрузку провайдера (502/503/504) шлюз переживает сам: повторяет, пока клиент ничего не получил. **Qwen, DeepSeek, Kiro, Antigravity, OpenCode и TokenRouter** — через те же адаптеры, что у агента: доступ обновляется сам, инструменты и картинки переводятся в их формат.
 
 * **Qwen и DeepSeek** хранят переписку у себя на сайте. Клиент OpenAI API каждый раз шлёт историю целиком, а шлюз узнаёт в ней свои прошлые ответы и **продолжает тот же чат на сайте**, отправляя только новое — быстрее и не засоряет аккаунт десятками чатов. Изменил историю — начнётся новый чат со всей перепиской.
-* **Antigravity и OpenCode**: подписи размышлений (без них Claude, GPT и Gemini 3 не продолжат после инструментов) шлюз запоминает и сам возвращает модели в следующем запросе беседы — клиенту о них знать не нужно.
+* **Antigravity, OpenCode и TokenRouter**: подписи размышлений (без них Claude, GPT и Gemini 3 не продолжат после инструментов) шлюз запоминает и сам возвращает модели в следующем запросе беседы — клиенту о них знать не нужно.
 * Параметры, которых у этих провайдеров нет (`temperature`, `max_tokens`, `n`…), не передаются; `stop` и JSON-режим шлюз выполняет сам.
 * «Я не робот» у Qwen и DeepSeek запрос API ждать не может: ответ `503` (`provider_check_required`) — пройди проверку в приложении и повтори.
 
@@ -768,7 +801,7 @@ npm test        # тесты: вход, CSRF, агент, фоновая раб�
 
 * `index.html`, `sw.js`, `manifest.webmanifest`, `icons/` — приложение: оформление, Personal Computer в верхней панели (`window.personalComputerRoom`, звуки `window.sfx`), чат, проводник (сервер добавляет `server/public/client.js` — вход, поток событий, настройки сервера, терминал — и `server/public/insight.js` — окно «Сводка» по долгому нажатию на компьютер: токены, окно контекста, шаги, мысли; его стили — в самом файле, а для современной темы — в `theme-modern.css`). Экран загрузки — первым делом в `<body>` (`#boot`, `window.personalComputerBoot`): его шаги двигает `client.js`;
 * `server/personalcomputer.js` — точка входа (`serve`, `runner`, `fileop` — файловая операция от root, `fsop`/`fsget`/`fsput` — то же для проводника, команды администратора);
-* `server/lib/` — `server.js` (HTTP, SSE, CSP), `proxy.js` (прокси: ключи, Xray, маршруты, проверка, подписки), `proxylink.js` (разбор ключей и конфиг Xray), `tunnel.js` (fetch через SOCKS5 / HTTP CONNECT), `net.js` (запросы наружу, обход Cloudflare), `auth.js`, `agent.js` (фоновый агент), `subagent.js` (субагенты: провайдеры и модели, изолированный запуск, отчёт), `runner.js` (исполнитель команд), `telegram.js`, `term.js` (прокси ttyd), `files.js`, `fsx.js` (проводник: список, поиск, копирование, архивы, чтение и загрузка), `rawio.js` (потоки «заголовок + байты» исполнителя), `mcp.js` (MCP-клиент: HTTP и stdio), `ext.js` (MCP-серверы, в том числе предустановленный поиск, и навыки пользователя), `update.js` (проверка обновлений и запрос на обновление), `access.js` (доступ агента: root вкл/выкл), `kiro.js` (провайдер Kiro: вход по коду устройства, обновление доступа, модели и кредиты, запрос с родными инструментами, поток AWS EventStream), `antigravity.js` (провайдер Antigravity: вход через Google с PKCE — вставкой адреса или сам на localhost:51121, проект Cloud Code, модели и лимиты, схемы инструментов Google, подписи размышлений, поток SSE), `opencode.js` (провайдер OpenCode — официальный API по ключу: каталоги Zen и Go, лимиты Go, запросы родным API модели — messages, responses, chat-completions, generateContent), `webchat.js` (общее для веб-чатов по токену: текстовый протокол инструментов, разбор ответа на лету, сборка истории, продолжение чатов по скрытой метке, вложения), `qwen.js` (провайдер Qwen: веб-API chat.qwen.ai), `deepseek.js` (провайдер DeepSeek: веб-API chat.deepseek.com, «браузер» — заголовки и cookies, вход по паролю, PoW DeepSeekHashV1, продолжение оборванных ответов), `browser.js` (Chromium на сервере по DevTools через pipe: экран, ввод, cookies, разрешённые адреса), `webid.js` (общий «браузер» веб-чатов: User-Agent, `sec-ch-ua`, cookies сайта, бережный темп), `webcheck.js` (окно проверки «я не робот» для DeepSeek и Qwen и входа в DeepSeek);
+* `server/lib/` — `server.js` (HTTP, SSE, CSP), `proxy.js` (прокси: ключи, Xray, маршруты, проверка, подписки), `proxylink.js` (разбор ключей и конфиг Xray), `tunnel.js` (fetch через SOCKS5 / HTTP CONNECT), `net.js` (запросы наружу, обход Cloudflare), `auth.js`, `agent.js` (фоновый агент), `subagent.js` (субагенты: провайдеры и модели, изолированный запуск, отчёт), `runner.js` (исполнитель команд), `telegram.js`, `term.js` (прокси ttyd), `files.js`, `fsx.js` (проводник: список, поиск, копирование, архивы, чтение и загрузка), `rawio.js` (потоки «заголовок + байты» исполнителя), `mcp.js` (MCP-клиент: HTTP и stdio), `ext.js` (MCP-серверы, в том числе предустановленный поиск, и навыки пользователя), `update.js` (проверка обновлений и запрос на обновление), `access.js` (доступ агента: root вкл/выкл), `kiro.js` (провайдер Kiro: вход по коду устройства, обновление доступа, модели и кредиты, запрос с родными инструментами, поток AWS EventStream), `antigravity.js` (провайдер Antigravity: вход через Google с PKCE — вставкой адреса или сам на localhost:51121, проект Cloud Code, модели и лимиты, схемы инструментов Google, подписи размышлений, поток SSE), `opencode.js` (провайдер OpenCode — официальный API по ключу: каталоги Zen и Go, лимиты Go, запросы родным API модели — messages, responses, chat-completions, generateContent), `tokenrouter.js` (провайдер TokenRouter: каталог ключа и открытые цены, расход ключа, стоимость шагов, родной формат каждой модели и повтор в другом, ошибки New API), `webchat.js` (общее для веб-чатов по токену: текстовый протокол инструментов, разбор ответа на лету, сборка истории, продолжение чатов по скрытой метке, вложения), `qwen.js` (провайдер Qwen: веб-API chat.qwen.ai), `deepseek.js` (провайдер DeepSeek: веб-API chat.deepseek.com, «браузер» — заголовки и cookies, вход по паролю, PoW DeepSeekHashV1, продолжение оборванных ответов), `browser.js` (Chromium на сервере по DevTools через pipe: экран, ввод, cookies, разрешённые адреса), `webid.js` (общий «браузер» веб-чатов: User-Agent, `sec-ch-ua`, cookies сайта, бережный темп), `webcheck.js` (окно проверки «я не робот» для DeepSeek и Qwen и входа в DeepSeek);
 * `server/bin/personalcomputer-update` — обновление от root (по кнопке в настройках и `sudo personalcomputer update`);
 * `server/bin/personalcomputer-access` — полный доступ агента от root (по кнопке в настройках, `sudo personalcomputer root on|off` и `install.sh --root`);
 * `server/bin/personalcomputer-browser` — браузер для окна проверки и входа (DeepSeek, Qwen) (`sudo personalcomputer browser`, кнопка в окне проверки);

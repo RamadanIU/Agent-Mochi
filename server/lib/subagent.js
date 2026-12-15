@@ -18,6 +18,7 @@ import * as CO from './coarena.js';
 import * as DSA from './dsapi.js';
 import * as NV from './nvidia.js';
 import * as GM from './gemini.js';
+import * as TR from './tokenrouter.js';
 
 export const MAX_DEPTH = 1;
 export const SUB_TOOL_NAMES = new Set(['spawn_subagent', 'list_subagent_models']);
@@ -76,6 +77,7 @@ export const PROVIDERS = [
   { id: 'antigravity', name: 'Antigravity (Google)', base: AG.AG_BASE },
   { id: 'zcode', name: 'Z Code (z.ai)', base: ZC.ZC_BASE },
   { id: 'opencode', name: 'OpenCode', base: OC.OC_BASE },
+  { id: 'tokenrouter', name: 'TokenRouter', base: TR.TR_BASE },
   { id: 'openrouter', name: 'OpenRouter', base: 'https://openrouter.ai/api/v1' },
   { id: 'ollama-cloud', name: 'Ollama Cloud', base: 'https://ollama.com/v1' },
   { id: 'justwoker', name: 'JustWoker', base: 'https://api.justwoker.icu/v1' },
@@ -87,7 +89,7 @@ const hostOf = b => { try { return new URL(b).hostname.toLowerCase(); } catch { 
 const isLocal = b => /^(localhost|127\.\d+\.\d+\.\d+|\[?::1\]?|0\.0\.0\.0|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|[\w-]+\.local|host\.docker\.internal)$/.test(hostOf(b));
 const provsOf = S => S.provs && typeof S.provs === 'object' && !Array.isArray(S.provs) ? S.provs : {};
 const known = base => PROVIDERS.find(p => p.base === base) || PROVIDERS.find(p => p.id === 'qwen' && isQwen(base)) || PROVIDERS.find(p => p.id === 'deepseek' && isDeepSeek(base))
-  || PROVIDERS.find(p => p.id === 'kiro' && KR.isKiro(base)) || PROVIDERS.find(p => p.id === 'antigravity' && AG.isAntigravity(base)) || PROVIDERS.find(p => p.id === 'zcode' && ZC.isZcode(base)) || PROVIDERS.find(p => p.id === 'opencode' && OC.isOpencode(base)) || PROVIDERS.find(p => p.id === 'deepseek-api' && DSA.isDsApi(base)) || PROVIDERS.find(p => p.id === 'nvidia' && NV.isNvidia(base)) || PROVIDERS.find(p => p.id === 'google' && GM.isGemini(base)) || PROVIDERS.find(p => p.id === 'coarena' && CO.isCoarena(base));
+  || PROVIDERS.find(p => p.id === 'kiro' && KR.isKiro(base)) || PROVIDERS.find(p => p.id === 'antigravity' && AG.isAntigravity(base)) || PROVIDERS.find(p => p.id === 'zcode' && ZC.isZcode(base)) || PROVIDERS.find(p => p.id === 'opencode' && OC.isOpencode(base)) || PROVIDERS.find(p => p.id === 'deepseek-api' && DSA.isDsApi(base)) || PROVIDERS.find(p => p.id === 'nvidia' && NV.isNvidia(base)) || PROVIDERS.find(p => p.id === 'google' && GM.isGemini(base)) || PROVIDERS.find(p => p.id === 'tokenrouter' && TR.isTokenRouter(base)) || PROVIDERS.find(p => p.id === 'coarena' && CO.isCoarena(base));
 /* провайдер по адресу: известный — со своим id и именем, свой — «custom:хост» */
 export function provOf(base) {
   base = normBase(base);
@@ -127,6 +129,7 @@ export function availability(S, base) {
   if (KR.isKiro(base)) return key ? { available: true } : { available: false, reason: 'нет входа в Kiro — пользователь входит в настройках → Модель → Kiro' };
   if (AG.isAntigravity(base)) return key ? { available: true } : { available: false, reason: 'нет входа в Antigravity — пользователь входит в настройках → Модель → Antigravity' };
   if (OC.isOpencode(base)) return key ? { available: true } : { available: false, reason: 'нет API-ключа OpenCode — пользователь вставляет его в настройках → Модель → OpenCode' };
+  if (TR.isTokenRouter(base)) return key ? { available: true } : { available: false, reason: 'нет API-ключа TokenRouter — пользователь вставляет его в настройках → Модель → TokenRouter' };
   if (ZC.isZcode(base)) return key ? { available: true } : { available: false, reason: 'нет входа в Z Code — пользователь входит в настройках → Модель → Z Code' };
   if (isQwen(base)) return key || S.qwAuth ? { available: true } : { available: false, reason: 'нет токена Qwen — пользователь подключает аккаунт в настройках → Модель' };
   if (isDeepSeek(base)) return key || S.dsAuth ? { available: true } : { available: false, reason: 'нет токена DeepSeek — пользователь подключает аккаунт в настройках → Модель' };
@@ -150,7 +153,7 @@ function modelRow(id, info, base, S) {
   if (i.q === 0) tags.push('limit-exhausted');
   if (normBase(base) === normBase(S.base) && id === S.model) tags.push('main-agent');
   /* свои адаптеры (Kiro, Antigravity, Qwen, DeepSeek, Coarena) сами переводят инструменты; OpenRouter отдаёт только модели с tools */
-  const tc = typeof i.tools === 'boolean' ? i.tools : KR.isKiro(base) || AG.isAntigravity(base) || ZC.isZcode(base) || OC.isOpencode(base) || isQwen(base) || isDeepSeek(base) || DSA.isDsApi(base) || GM.isGemini(base) || CO.isCoarena(base) || /openrouter\.ai/.test(base) ? true : null;
+  const tc = typeof i.tools === 'boolean' ? i.tools : KR.isKiro(base) || AG.isAntigravity(base) || ZC.isZcode(base) || OC.isOpencode(base) || TR.isTokenRouter(base) || isQwen(base) || isDeepSeek(base) || DSA.isDsApi(base) || GM.isGemini(base) || CO.isCoarena(base) || /openrouter\.ai/.test(base) ? true : null;
   return { id, name: String(i.name || id).slice(0, 80), tool_calling: tc, context: +i.ctx || +i.context || null, ...(tags.length ? { tags } : {}) };
 }
 async function fetchModels(chat, base, modelsFn) {
@@ -273,7 +276,7 @@ export async function runSubagent(chat, a, sig, { friendly = e => e.message, pro
         sys: SUB_SYS + (typeof a.role_prompt === 'string' && a.role_prompt.trim() ? '\nТвоя специализация: ' + a.role_prompt.trim().slice(0, 4000) : ''),
         /* DeepSeek API думает по умолчанию — субагенту на нём (не как у главного) размышление тоже включено */
         /* NVIDIA — как у модели по умолчанию (null): большинство думает само, а как выключать — у каждой своё */
-        think: same ? P.think : DSA.isDsApi(base) || GM.isGemini(base) ? true : NV.isNvidia(base) ? null : false, effort: same ? P.effort : '' };
+        think: same ? P.think : DSA.isDsApi(base) || GM.isGemini(base) || TR.isTokenRouter(base) ? true : NV.isNvidia(base) ? null : false, effort: same ? P.effort : '' };
     },
     /* наружу — только файл для пользователя (карточка в чате и Telegram); остальное — во внутренний журнал */
     emit(ev, ...x) { return ev === 'file' ? chat.emit(ev, ...x) : false; },

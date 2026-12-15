@@ -276,8 +276,8 @@ const dataUrl = p => 'data:' + p.media.mt + ';base64,' + p.media.data;
 
 /* инструменты: имя — только буквы, цифры, _ и - (до 64), схема — чистая JSON Schema объекта */
 const safeName = n => String(n || 'tool').replace(/[^A-Za-z0-9_-]/g, '_').replace(/^([^A-Za-z_])/, '_$1').slice(0, 64);
-const PLAIN = new Map();
-const plainKey = t => { const f = t.function || t; return f.name + ':' + crypto.createHash('sha1').update(JSON.stringify(f.parameters ?? null)).digest('hex').slice(0, 16); };
+export const PLAIN = new Map();
+export const plainKey = t => { const f = t.function || t; return f.name + ':' + crypto.createHash('sha1').update(JSON.stringify(f.parameters ?? null)).digest('hex').slice(0, 16); };
 function schemaOf(t) {
   const f = t.function || t, lv = PLAIN.get(plainKey(t)) || 0;
   let s = cleanSchema(f.parameters);
@@ -286,7 +286,7 @@ function schemaOf(t) {
   if (!isObj(s.properties)) s.properties = {};
   return s;
 }
-function toolDefs(tools) {
+export function toolDefs(tools) {
   const names = new Map(), defs = [];
   for (const t of tools || []) {
     const f = t.function || t;
@@ -329,7 +329,7 @@ export function buildChat({ sys, turns, loop, info, defs, pl, sigs, extra }) {
   if (extra && pl.lvl) body.reasoning_effort = pl.lvl;
   return body;
 }
-async function readChat(r, { onText, poke }) {
+export async function readChat(r, { onText, poke, fail: F = fail }) {
   let text = '', think = '', usage = null, finish = '';
   const calls = [], dec = new TextDecoder();
   const sp = thinkSplit(d => { text += d; onText?.(d); }, d => { think += d; });
@@ -342,7 +342,7 @@ async function readChat(r, { onText, poke }) {
     if (t.function?.arguments != null) c.args += typeof t.function.arguments === 'string' ? t.function.arguments : JSON.stringify(t.function.arguments);
   };
   const onData = j => {
-    if (j.error) throw fail(+j.error.code || +j.status || 500, j, JSON.stringify(j));
+    if (j.error) throw F(+j.error.code || +j.status || 500, j, JSON.stringify(j));
     if (j.usage) usage = j.usage;
     const ch = j.choices?.[0]; if (!ch) return;
     if (ch.finish_reason) finish = ch.finish_reason;
@@ -356,7 +356,9 @@ async function readChat(r, { onText, poke }) {
   sp.end();
   const u = usage || {}, used = (+u.prompt_tokens || 0) + (+u.completion_tokens || 0);
   const hit = +(u.prompt_tokens_details?.cached_tokens ?? u.prompt_cache_hit_tokens ?? 0) || 0;
-  return { text, think, finish, used, cache: +u.prompt_tokens > 0 && (u.prompt_tokens_details || u.prompt_cache_hit_tokens != null) ? { in: +u.prompt_tokens, hit: Math.min(hit, +u.prompt_tokens) } : null,
+  /* tok — точные токены, если провайдер их прислал: вход (с кэшем), ответ (с размышлениями), из кэша, запись в кэш, мысли */
+  const tok = usage ? { in: +u.prompt_tokens || 0, out: +u.completion_tokens || 0, hit, cw: +(u.prompt_tokens_details?.cache_write_tokens ?? u.prompt_tokens_details?.cache_creation_tokens ?? u.cache_creation_input_tokens ?? 0) || 0, rs: +u.completion_tokens_details?.reasoning_tokens || 0 } : null;
+  return { text, think, finish, used, tok, cache: +u.prompt_tokens > 0 && (u.prompt_tokens_details || u.prompt_cache_hit_tokens != null) ? { in: +u.prompt_tokens, hit: Math.min(hit, +u.prompt_tokens) } : null,
     calls: calls.filter(c => c?.name).map((c, i) => ({ id: c.id || 'call_' + rid(4) + i, name: c.name, args: argsObj(c.args) })), rs: think.trim() ? { oc: { rc: think } } : null };
 }
 
@@ -404,14 +406,14 @@ export function buildMessages({ sys, turns, loop, info, defs, pl, sigs, extra, c
   }
   return { body, thinking, beta: thinking && !info.adaptive && d.length ? 'interleaved-thinking-2025-05-14' : '' };
 }
-async function readMessages(r, { onText, poke }) {
-  let text = '', think = '', finish = '', inTok = 0, outTok = 0, hit = 0;
+export async function readMessages(r, { onText, poke, fail: F = fail }) {
+  let text = '', think = '', finish = '', inTok = 0, outTok = 0, hit = 0, cw = 0, got = false;
   const blocks = [];
   const sp = thinkSplit(d => { text += d; onText?.(d); }, d => { think += d; });
   const onData = j => {
     const t = j.type;
-    if (t === 'error' || j.error) throw fail(+j.error?.code || 500, j, JSON.stringify(j));
-    if (t === 'message_start') { const u = j.message?.usage || {}; inTok = (+u.input_tokens || 0) + (+u.cache_read_input_tokens || 0) + (+u.cache_creation_input_tokens || 0); hit = +u.cache_read_input_tokens || 0; outTok = +u.output_tokens || 0; }
+    if (t === 'error' || j.error) throw F(+j.error?.code || 500, j, JSON.stringify(j));
+    if (t === 'message_start') { const u = j.message?.usage || {}; got = !!j.message?.usage; inTok = (+u.input_tokens || 0) + (+u.cache_read_input_tokens || 0) + (+u.cache_creation_input_tokens || 0); hit = +u.cache_read_input_tokens || 0; cw = +u.cache_creation_input_tokens || 0; outTok = +u.output_tokens || 0; }
     else if (t === 'content_block_start') { const b = { ...(j.content_block || {}), json: '' }; blocks[j.index ?? blocks.length] = b; if (b.type === 'text' && b.text) sp.push(b.text); if (b.type === 'thinking' && b.thinking) think += b.thinking; }
     else if (t === 'content_block_delta') {
       const b = blocks[j.index] ||= { type: 'text', json: '' }, d = j.delta || {};
@@ -430,7 +432,7 @@ async function readMessages(r, { onText, poke }) {
     else if (b.type === 'thinking' && b.signature) th.push({ t: b.thinking || '', s: b.signature });
     else if (b.type === 'redacted_thinking' && b.data) th.push({ r: b.data });
   }
-  return { text, think, finish, used: inTok + outTok, cache: inTok > 0 ? { in: inTok, hit: Math.min(hit, inTok) } : null, calls, rs: th.length ? { oc: { th } } : null };
+  return { text, think, finish, used: inTok + outTok, tok: got ? { in: inTok, out: outTok, hit, cw, rs: 0 } : null, cache: inTok > 0 ? { in: inTok, hit: Math.min(hit, inTok) } : null, calls, rs: th.length ? { oc: { th } } : null };
 }
 
 /* ---------- responses (OpenAI): GPT, Grok, Muse ---------- */
@@ -459,7 +461,7 @@ export function buildResponses({ sys, turns, loop, info, defs, pl, sigs, extra }
   }
   return body;
 }
-async function readResponses(r, { onText, poke }) {
+export async function readResponses(r, { onText, poke, fail: F = fail }) {
   let text = '', think = '', finish = '', usage = null, done = null;
   const calls = [], ri = [], seen = new Set();
   const sp = thinkSplit(d => { text += d; onText?.(d); }, d => { think += d; });
@@ -470,8 +472,8 @@ async function readResponses(r, { onText, poke }) {
   };
   const onData = j => {
     const t = String(j.type || '');
-    if (t === 'error') throw fail(+j.status || +j.code || 500, { error: j.error || j }, JSON.stringify(j));
-    if (t === 'response.failed') { const e = j.response?.error || {}; throw fail(/rate|limit/i.test(e.code || '') ? 429 : /server|internal/i.test(e.code || '') ? 500 : 400, { error: e }, JSON.stringify(j)); }
+    if (t === 'error') throw F(+j.status || +j.code || 500, { error: j.error || j }, JSON.stringify(j));
+    if (t === 'response.failed') { const e = j.response?.error || {}; throw F(/rate|limit/i.test(e.code || '') ? 429 : /server|internal/i.test(e.code || '') ? 500 : 400, { error: e }, JSON.stringify(j)); }
     if (t === 'response.output_text.delta' && typeof j.delta === 'string') sp.push(j.delta);
     else if ((t === 'response.reasoning_summary_text.delta' || t === 'response.reasoning_text.delta') && typeof j.delta === 'string') think += j.delta;
     else if (t === 'response.reasoning_summary_part.added' && think) think += '\n\n';
@@ -486,7 +488,8 @@ async function readResponses(r, { onText, poke }) {
     if (!text) for (const it of done.output) if (it?.type === 'message') for (const c of it.content || []) if (c?.type === 'output_text' && c.text) { text += c.text; onText?.(c.text); }
   }
   const u = usage || {}, used = (+u.input_tokens || 0) + (+u.output_tokens || 0), hit = +u.input_tokens_details?.cached_tokens || 0;
-  return { text, think, finish, used, cache: +u.input_tokens > 0 && u.input_tokens_details ? { in: +u.input_tokens, hit: Math.min(hit, +u.input_tokens) } : null, calls, rs: ri.some(x => x.enc) ? { oc: { ri: ri.filter(x => x.enc) } } : null };
+  const tok = usage ? { in: +u.input_tokens || 0, out: +u.output_tokens || 0, hit, cw: 0, rs: +u.output_tokens_details?.reasoning_tokens || 0 } : null;
+  return { text, think, finish, used, tok, cache: +u.input_tokens > 0 && u.input_tokens_details ? { in: +u.input_tokens, hit: Math.min(hit, +u.input_tokens) } : null, calls, rs: ri.some(x => x.enc) ? { oc: { ri: ri.filter(x => x.enc) } } : null };
 }
 
 /* ---------- generateContent (Gemini): переписка и схема — как у Antigravity ---------- */

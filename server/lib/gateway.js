@@ -30,11 +30,12 @@ import * as CO from './coarena.js';
 import * as DSA from './dsapi.js';
 import * as NV from './nvidia.js';
 import * as GM from './gemini.js';
+import * as TR from './tokenrouter.js';
 import { tokens } from './ext.js';
 
 const BODY_MAX = 64 * 2 ** 20, IMG_MAX = 20 * 2 ** 20;
 const sleep = (ms, sig) => new Promise(ok => { const t = setTimeout(ok, ms); sig?.addEventListener('abort', () => { clearTimeout(t); ok(); }, { once: true }); });
-const isAdapter = b => isQwen(b) || isDeepSeek(b) || KR.isKiro(b) || AG.isAntigravity(b) || OC.isOpencode(b) || GM.isGemini(b);
+const isAdapter = b => isQwen(b) || isDeepSeek(b) || KR.isKiro(b) || AG.isAntigravity(b) || OC.isOpencode(b) || GM.isGemini(b) || TR.isTokenRouter(b);
 const isWeb = b => isQwen(b) || isDeepSeek(b);
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 const now = () => Math.floor(Date.now() / 1000);
@@ -106,7 +107,7 @@ export async function modelList(chat, k, { refresh = false } = {}) {
   const out = [], t = now();
   for (const p of r.providers || []) {
     if (!p.available || !allowed(k, p)) continue;
-    const thinkable = isQwen(p.base) || isDeepSeek(p.base) || KR.isKiro(p.base) || NV.isNvidia(p.base) || OC.isOpencode(p.base);
+    const thinkable = isQwen(p.base) || isDeepSeek(p.base) || KR.isKiro(p.base) || NV.isNvidia(p.base) || OC.isOpencode(p.base) || TR.isTokenRouter(p.base);
     for (const m of p.models || []) {
       const row = (id, extra) => ({ id: p.id + '/' + id, object: 'model', created: t, owned_by: p.id, name: m.name || m.id, provider: p.name,
         ...(m.context ? { context_length: m.context } : {}), ...(m.tool_calling != null ? { tool_calling: m.tool_calling } : {}), ...(m.tags ? { tags: m.tags } : {}), ...extra });
@@ -330,7 +331,7 @@ function sseWriter(res, h) {
 /* ---------- обычный провайдер: тело как есть, подставляем модель и ключ ---------- */
 async function passthrough(res, X, { chat, prov, model, path, body, think = null }) {
   const S = chat.settings(), base = prov.base, key = SA.keyOf(S, base), co = CO.isCoarena(base), zc = ZC.isZcode(base);
-  const url = (co ? CO.apiBase(base) : zc ? ZC.apiBase(S.zcAuth) : base) + path;
+  const url = (co ? CO.apiBase(base) : zc ? ZC.apiBase(S.zcAuth) : TR.isTokenRouter(base) ? TR.apiBase() : base) + path;
   const out = { ...body, model };
   /* Z Code: reasoning_effort клиента → размышление GLM (включено или нет) */
   if (zc && path === '/chat/completions' && out.thinking == null) {
@@ -477,6 +478,8 @@ async function adapter(res, X, { chat, prov, model, think, body, label, legacy }
   if (AG.isAntigravity(base) && re) effort = AG.EFFORTS.includes(re) ? re : re === 'none' ? 'minimal' : EFFORT_MAP[re] || '';
   /* OpenCode: уровни как у моделей (none — «без размышления», если модель так умеет) */
   if (OC.isOpencode(base) && re) effort = OC.EFFORTS.includes(re) ? re : EFFORT_MAP[re] || '';
+  /* TokenRouter: уровни как у моделей (none — «без размышления», если модель так умеет; иначе — как решит модель) */
+  if (TR.isTokenRouter(base) && re) effort = TR.EFFORTS.includes(re) ? re : EFFORT_MAP[re] || '';
   /* Google: уровни Gemini (minimal…xhigh); none — самый низкий, какой есть у модели (у Gemini 3+ размышление не выключается) */
   if (GM.isGemini(base) && re) { effort = GM.EFFORTS.includes(re) ? re : re === 'none' ? 'minimal' : re === 'max' ? 'xhigh' : EFFORT_MAP[re] || ''; if (re !== 'none') think = true; }
   const scope = sha([X.k.uid, base, model].join('|'));
@@ -518,7 +521,7 @@ async function adapter(res, X, { chat, prov, model, think, body, label, legacy }
   text = sent;
   /* запоминаем чат на сайте и подписи размышлений — по тому ответу, который получит (и пришлёт обратно) клиент */
   if (r.qw || r.ds || r.rs) memoPut(step(full, { role: 'assistant', content: text || null, ...(calls.length ? { tool_calls: calls } : {}) }),
-    { ...(r.qw ? { qw: r.qw } : {}), ...(r.ds ? { ds: r.ds } : {}), ...(r.rs && (AG.isAntigravity(base) || OC.isOpencode(base) || (GM.isGemini(base) && !hit)) ? { rs: r.rs } : {}) });
+    { ...(r.qw ? { qw: r.qw } : {}), ...(r.ds ? { ds: r.ds } : {}), ...(r.rs && (AG.isAntigravity(base) || OC.isOpencode(base) || TR.isTokenRouter(base) || (GM.isGemini(base) && !hit)) ? { rs: r.rs } : {}) });
   const finish = calls.length ? (body.functions && !body.tools ? 'function_call' : 'tool_calls') : 'stop';
   const outTok = tokens(text + JSON.stringify(calls));
   const used = +r.used || 0;
@@ -573,7 +576,7 @@ async function embeddings(res, X, body) {
   if (!body.model) throw new ApiErr(400, 'Укажи model: «провайдер/модель», например openai/text-embedding-3-small', { code: 'model_required', param: 'model' });
   const { prov, model } = await resolveModel(chat, X.k, body.model);
   if (!allowed(X.k, prov)) throw new ApiErr(403, 'Этому ключу провайдер «' + prov.name + '» не разрешён', { code: 'provider_not_allowed', param: 'model' });
-  if (isAdapter(prov.base)) throw new ApiErr(400, prov.name + ' не умеет embeddings — выбери OpenAI-совместимого провайдера (OpenAI, OpenRouter, Ollama…)', { code: 'unsupported', param: 'model' });
+  if (isAdapter(prov.base) && !TR.isTokenRouter(prov.base)) throw new ApiErr(400, prov.name + ' не умеет embeddings — выбери OpenAI-совместимого провайдера (OpenAI, OpenRouter, Ollama…)', { code: 'unsupported', param: 'model' });
   const av = SA.availability(S, prov.base);
   if (!av.available) throw new ApiErr(400, prov.name + ' не настроен: ' + av.reason, { code: 'provider_unavailable', param: 'model' });
   X.model = prov.id + '/' + model; X.h['x-pc-provider'] = prov.id; X.h['x-pc-model'] = encodeURIComponent(model);
