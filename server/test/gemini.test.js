@@ -7,7 +7,7 @@ import http from 'node:http';
 import { startPersonalComputer, registered } from './helpers.js';
 import * as GM from '../lib/gemini.js';
 
-const KEY = 'AIza' + 'Sy' + 'b1c2d3e4f5'.repeat(3) + 'xyz', KEY2 = 'AIza' + 'Sy' + 'k9j8h7g6f5'.repeat(3) + 'zz2', BAD = 'AIza' + 'Sy' + '0'.repeat(33);
+const KEY = 'AIza' + 'Sy' + 'b1c2d3e4f5'.repeat(3) + 'xyz', KEY2 = 'AIza' + 'Sy' + 'k9j8h7g6f5'.repeat(3) + 'zz2', KEY3 = 'AIza' + 'Sy' + 'q1w2e3r4t5'.repeat(3) + 'zz3', BAD = 'AIza' + 'Sy' + '0'.repeat(33);
 const MODELS = [
   { name: 'models/gemini-4-hydrogen', displayName: 'Gemini 4 Hydrogen', inputTokenLimit: 1048576, outputTokenLimit: 65536, supportedGenerationMethods: ['generateContent', 'countTokens', 'createCachedContent'], thinking: true },
   { name: 'models/gemini-3.6-flash', displayName: 'Gemini 3.6 Flash', inputTokenLimit: 1048576, outputTokenLimit: 65536, supportedGenerationMethods: ['generateContent', 'countTokens', 'createCachedContent'], thinking: true },
@@ -27,7 +27,7 @@ before(async () => {
     let b = ''; for await (const c of q) b += c;
     const json = (st, j) => { s.writeHead(st, { 'content-type': 'application/json' }); s.end(JSON.stringify(j)); };
     const key = q.headers['x-goog-api-key'];
-    if (key !== KEY && key !== KEY2) return json(400, { error: { code: 400, message: 'API key not valid. Please pass a valid API key.', status: 'INVALID_ARGUMENT', details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'API_KEY_INVALID', domain: 'googleapis.com' }] } });
+    if (key !== KEY && key !== KEY2 && key !== KEY3) return json(400, { error: { code: 400, message: 'API key not valid. Please pass a valid API key.', status: 'INVALID_ARGUMENT', details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'API_KEY_INVALID', domain: 'googleapis.com' }] } });
     const u = new URL(q.url, 'http://x');
     assert.ok(u.pathname.startsWith('/v1beta/'), 'всё — в v1beta: ' + u.pathname);
     u.pathname = u.pathname.slice(7);
@@ -305,7 +305,7 @@ test('запасные ключи: в браузер — только хвост
   script = [day, { text: 'Через запасной' }];
   const evs = await ask(c, 'вопрос', 'Через запасной');
   assert.deepEqual(gen.map(g => g.key), [KEY, KEY2]);
-  assert.ok(logOf(evs).some(x => x.kind === 'note' && /переключаюсь на запасной ключ 1/.test(x.text)), JSON.stringify(logOf(evs).filter(x => x.kind === 'note')));
+  assert.ok(logOf(evs).some(x => x.kind === 'note' && /дальше работаю через запасной ключ 1/.test(x.text)), JSON.stringify(logOf(evs).filter(x => x.kind === 'note')));
   /* основной исчерпал сутки — следующий шаг сразу через запасной, без лишнего 429 */
   script = [{ text: 'Снова запасной' }];
   await ask(c, 'ещё', 'Снова запасной');
@@ -321,4 +321,39 @@ test('запасные ключи: в браузер — только хвост
   /* убрали запасные — пусто */
   r = await c.json('/api/settings', { gmKeys: [] }, 'PUT');
   assert.equal(r.j.provs.find(x => x.base === base).keys, undefined);
+});
+
+test('запасные ключи по кругу: на ключе работаем до его лимита, одна заметка на переход, все исчерпаны — так и пишем', async () => {
+  const c = await registered(m, 'gm8'), model = 'gemini-3.1-flash-lite';
+  let r = await c.json('/api/settings', { base, key: KEY3, model, think: true, gmKeys: [KEY, KEY2] }, 'PUT');
+  assert.equal(r.status, 200, JSON.stringify(r.j));
+  const q = (id, extra = []) => ({ err: 429, j: { error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'You exceeded your current quota.', details: [
+    { '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaId: id, quotaDimensions: { model }, quotaValue: '20' }] }, ...extra] } } });
+  const day = q('GenerateRequestsPerDayPerProjectPerModel-FreeTier'), minute = q('GenerateRequestsPerMinutePerProjectPerModel-FreeTier', [{ '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '1s' }]);
+  gen.length = 0;
+  /* основной исчерпал сутки — на запасной 1, и дальше шаги идут через него */
+  script = [day, { text: 'Раз' }]; await ask(c, 'один', 'Раз');
+  script = [{ text: 'Два' }]; await ask(c, 'два', 'Два');
+  script = [{ text: 'Три' }]; await ask(c, 'три', 'Три');
+  assert.deepEqual(gen.map(g => g.key), [KEY3, KEY, KEY, KEY]);
+  /* запасной 1 упёрся в минуту — на запасной 2; минута у первого прошла, но работаем на втором, пока он может */
+  script = [minute, { text: 'Четыре' }]; await ask(c, 'четыре', 'Четыре');
+  await new Promise(ok => setTimeout(ok, 1500));
+  script = [{ text: 'Пять' }]; await ask(c, 'пять', 'Пять');
+  assert.deepEqual(gen.slice(4).map(g => g.key), [KEY, KEY2, KEY2]);
+  /* запасной 2 исчерпал сутки — по кругу: основной исчерпан, значит запасной 1 */
+  script = [day, { text: 'Шесть' }]; await ask(c, 'шесть', 'Шесть');
+  assert.deepEqual(gen.slice(7).map(g => g.key), [KEY2, KEY]);
+  /* запасной 1 исчерпал сутки — больше ключей нет */
+  script = [day]; await ask(c, 'семь', 'никогда');
+  assert.equal(gen.at(-1).key, KEY);
+  const log = (await c.events(e => e.some(x => x.ev === 'snap'))).find(e => e.ev === 'snap').d.log;
+  const sw = log.filter(x => x.kind === 'note' && /Google: .*ключ/.test(x.text)).map(x => x.text);
+  assert.deepEqual(sw, [
+    'Google: основной ключ исчерпал лимит на сутки — дальше работаю через запасной ключ 1',
+    'Google: запасной ключ 1 упёрся в лимит в минуту — дальше работаю через запасной ключ 2',
+    'Google: запасной ключ 2 исчерпал лимит на сутки — дальше работаю через запасной ключ 1',
+  ]);
+  const err = log.filter(x => x.kind === 'error').at(-1);
+  assert.match(err.text, /у всех ключей \(3\) закончился лимит на сутки/);
 });
