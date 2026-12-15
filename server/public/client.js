@@ -873,6 +873,7 @@ $('#c-save').onclick = async () => {
   const body = { base: $('#c-base').value.trim(), model: $('#c-model').value.trim(), sys: $('#c-sys').value.trim(), vis: $('#c-vis').checked, think: $('#c-think').checked, ...st };
   if (isCo(body.base) || ((isKr(body.base) || isAg(body.base) || isDa(body.base) || isNv(body.base) || isGm(body.base) || (window.isOc && isOc(body.base))) && !$('#f-effort').hidden)) body.effort = $('#c-effort').value;
   const gm = window.gmBody && gmBody(body.base); if (gm) body.gm = gm;
+  const gk = window.gmKeysBody && gmKeysBody(body.base); if (gk) body.gmKeys = gk;
   const k = $('#c-key').value.trim();
   if (k) body.key = k; else if (clearKey) body.clearKey = true;
   try {
@@ -1845,6 +1846,7 @@ const gmModel = () => mi().value.trim();
 /* черновик настроек Google — из сохранённых у провайдера; сохраняется вместе с остальными (кнопка «Сохранить») */
 function gmLoad(base) {
   gmBase = base; gmO = JSON.parse(JSON.stringify(provSaved[base]?.gm || {})); gmO.lim = gmO.lim || {};
+  gmKl = (provSaved[base]?.keys || []).map(k => ({ id: k.id, tail: k.tail })); gmKDirty = false; window.gmKAll = null; gmKInfo = {};
   for (const k of ['search', 'url', 'code', 'maps']) $('#gm-' + k).checked = !!gmO[k];
   $('#gm-cache').value = gmO.cache || ''; $('#gm-tier').value = gmO.tier || ''; $('#gm-media').value = gmO.media || ''; $('#gm-safe').checked = gmO.safety !== 'off';
   gmSync();
@@ -1859,6 +1861,76 @@ window.gmBody = base => {
   return o;
 };
 $('#dlg').addEventListener('close', () => { gmBase = null; });
+const mkEl = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+/* запасные ключи Google: «+» под полем ключа. Упёрся основной в лимит (или Google его не принял) — следующий шаг идёт
+   через запасной; сохранённые приходят с сервера только как id и последние 4 знака */
+$('#f-key').insertAdjacentHTML('afterend', '<div class="gm-keys" id="gm-keys" hidden><div id="gm-kl"></div><div class="gm-ka"><button class="lnk gm-add" id="gm-kadd" type="button">+ Запасной ключ</button><button class="qm" type="button" data-help="gkeys" aria-label="Подробнее">?</button></div></div>');
+css.textContent += `
+.gm-keys{margin:10px 2px 0}.gm-keys[hidden]{display:none}
+.gm-kr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center;margin:0 0 10px;padding:9px 10px;background:var(--card);box-shadow:var(--sh2)}
+.gm-kr .gm-kn{font:7px/1.6 var(--pf);color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gm-kr .gm-kn code{margin-left:6px;color:var(--mut)}
+.gm-kr small{grid-column:1/-1;font:7px/1.6 var(--pf);color:var(--mut)}.gm-kr small[data-s=ok]{color:var(--ok)}.gm-kr small[data-s=bad]{color:var(--err)}.gm-kr small[data-s=on]{color:var(--acc)}
+.gm-kr input{width:100%;min-width:0;font:8px/1.4 var(--pf)}
+.gm-kx{width:26px;height:26px;padding:0;color:var(--mut);font:12px/1 var(--pf);background:none}.gm-kx:hover,.gm-kx:focus-visible{color:var(--err)}
+.gm-ka{display:flex;align-items:center;justify-content:space-between;gap:10px}
+`;
+let gmKl = [], gmKInfo = {}, gmKDirty = false;
+const gmKeyLim = (inf, id) => inf && (inf.limits || []).find(x => x.id === id);
+/* состояние ключа для выбранной модели: ['bad'|'wait'|'ok', текст] — как его видит сервер */
+function gmKState(inf) {
+  if (!inf) return ['', ''];
+  if (inf.err) return ['bad', inf.err];
+  const L = gmKeyLim(inf, gmModel()), now = Date.now();
+  if (L && L.stop > now) return ['bad', 'лимит на сутки исчерпан — до ' + gmAt(L.stop)];
+  if (L && L.cool > now) return ['wait', 'лимит в минуту — свободен в ' + gmAt(L.cool)];
+  if (L && L.rpm && L.rpm.lim > 0 && L.rpm.used >= L.rpm.lim) return ['wait', 'лимит в минуту набран'];
+  return ['ok', 'готов'];
+}
+/* какой ключ пойдёт следующим: первый готовый (основной — первым), как выбирает сервер */
+function gmActive() {
+  const all = window.gmKAll || [];
+  if (all.length < 2) return all[0] || null;
+  for (const r of [0, 1]) for (const k of all) { const s = gmKState(k)[0]; if (r ? s === 'wait' : s === 'ok') return k; }
+  return all[0];
+}
+function gmKRender() {
+  const box = $('#gm-kl'); box.textContent = '';
+  const act = gmActive(), n = gmKl.length;
+  gmKl.forEach((k, i) => {
+    const r = mkEl('div', 'gm-kr'), x = mkEl('button', 'gm-kx', '×');
+    x.type = 'button'; x.setAttribute('aria-label', 'Убрать запасной ключ');
+    x.onclick = () => { gmKl.splice(i, 1); gmKDirty = true; gmKRender(); };
+    if (k.neu) {
+      const inp = mkEl('input'); inp.type = 'password'; inp.autocomplete = 'off'; inp.spellcheck = false; inp.placeholder = 'AIza… запасной ключ ' + (i + 1); inp.value = k.key || '';
+      inp.oninput = () => { k.key = inp.value.trim(); k.st = null; gmKDirty = true; sm.textContent = ''; };
+      inp.onchange = () => gmKCheck(k, sm);
+      r.append(inp, x);
+      k.inp = inp;
+    } else {
+      const nm = mkEl('span', 'gm-kn', 'Запасной ' + (i + 1)), c = mkEl('code', '', '…' + k.tail); nm.append(c); r.append(nm, x);
+    }
+    const sm = mkEl('small');
+    const inf = k.neu ? k.st : gmKInfo[k.id], [s, t] = k.neu ? (k.st ? [k.st.ok ? 'ok' : 'bad', k.st.t] : ['', '']) : gmKState(inf);
+    if (!k.neu && act && act.id === k.id && gmKInfo[(window.gmKAll || [])[0]?.id] && gmKState(window.gmKAll[0])[0] !== 'ok') { sm.textContent = 'работает сейчас — ' + t; sm.dataset.s = 'on'; }
+    else { sm.textContent = t; if (s) sm.dataset.s = s === 'wait' ? '' : s; }
+    if (sm.textContent) r.append(sm);
+    box.append(r);
+  });
+  $('#gm-kadd').hidden = n >= 10;
+}
+/* новый ключ проверяем сразу (Google: models.list) — подошёл ли */
+async function gmKCheck(k, sm) {
+  const key = (k.key || '').trim(); if (!key) return;
+  sm.textContent = 'проверяю…'; delete sm.dataset.s; if (!sm.parentNode) k.inp.parentNode.append(sm);
+  try { const r = await post('api/models', { base: nb($('#c-base').value), key }); k.st = r.needKey ? { ok: false, t: 'это не ключ Google' } : { ok: true, t: 'подошёл — сохрани настройки' }; }
+  catch (e) { k.st = { ok: false, t: e.message }; }
+  sm.textContent = k.st.t; sm.dataset.s = k.st.ok ? 'ok' : 'bad';
+}
+$('#gm-kadd').onclick = () => { gmKl.push({ neu: true, key: '' }); gmKDirty = true; gmKRender(); const l = gmKl.at(-1); l.inp && l.inp.focus(); };
+window.gmKeysBody = base => {
+  if (!isGm(base) || gmBase !== nb(base) || !gmKDirty) return null;
+  return gmKl.map(k => k.neu ? (k.key || '').trim() : k.id).filter(Boolean);
+};
 /* итог справа в заголовке папки и что умеет модель */
 function gmSync() {
   if (!gmOn()) return;
@@ -1874,7 +1946,7 @@ function gmSync() {
   for (const k of ['rpm', 'tpm', 'rpd']) { const i = $('#gm-' + k); if (document.activeElement !== i) i.value = L[k] || ''; }
   $('#gml-m').textContent = Object.keys(L).length ? [L.rpm && L.rpm + '/мин', L.rpd && L.rpd + '/сут'].filter(Boolean).join(' · ') || 'заданы' : 'не заданы';
   $('#gmx-m').textContent = [$('#gm-media').value ? 'картинки: ' + $('#gm-media').selectedOptions[0].text.replace(/ \(.*/, '').toLowerCase() : '', $('#gm-safe').checked ? '' : 'без фильтров'].filter(Boolean).join(' · ') || 'как у Google';
-  gmCard();
+  gmCard(); if (typeof gmKRender === 'function' && gmBase) gmKRender();
 }
 for (const id of ['gm-search', 'gm-url', 'gm-code', 'gm-maps', 'gm-cache', 'gm-tier', 'gm-media', 'gm-safe']) $('#' + id).addEventListener('change', () => { gmSync(); gmHint(); });
 for (const k of ['rpm', 'tpm', 'rpd']) $('#gm-' + k).addEventListener('input', () => {
@@ -1888,7 +1960,7 @@ const keyHint4 = keyHint;
 keyHint = function () {
   keyHint4();
   const on = gmOn(), base = nb($('#c-base').value);
-  $('#gm-grp').hidden = !on; if (!on) { $('#gm-q').hidden = true; return; }
+  $('#gm-grp').hidden = !on; $('#gm-keys').hidden = !on; if (!on) { $('#gm-q').hidden = true; return; }
   $('#c-key').placeholder = provSaved[base]?.hasKey ? 'сохранён на сервере · пусто = не менять' : 'AIza… (aistudio.google.com/apikey)';
   if (gmBase !== base) gmLoad(base);
   gmEffort();
@@ -1919,6 +1991,7 @@ loadModels = async function () {
     mdl = r.models.slice(); qwInfo = {};
     gmInfo = Object.fromEntries((r.info || []).map(m => [m.id, { ...m, by: m.gemma ? 'Gemma' : m.v ? 'Gemini ' + Math.floor(m.v) : '' }]));
     gmLim = r.limits || []; gmTier = r.tier || ''; gmReset = r.ptReset || 0; gmKeyOk = !r.needKey;
+    if (!key) { window.gmKAll = r.keys || null; gmKInfo = Object.fromEntries((r.keys || []).map(k => [k.id, k])); }
     const cur = mi().value.trim(); if (mdl.length && (!cur || (provNew && !mdl.includes(cur)) || cur === DEF.model)) mi().value = r.def || mdl[0];
     provNew = false; gmEffort(); gmSync();
     if (r.needKey) { h.textContent = 'Вставь ключ Google (AIza…): бесплатно на aistudio.google.com/apikey'; delete h.dataset.s; return; }
@@ -1945,10 +2018,12 @@ function gmCard() {
   const box = $('#gm-q'), rows = $('#gm-qs'), id = gmModel(), m = gmInfoOf();
   if (!gmOn() || !gmKeyOk || !id) { box.hidden = true; return; }
   box.hidden = false; rows.textContent = '';
-  const L = gmLim.find(x => x.id === id) || { day: { used: 0, lim: null }, rpm: { used: 0, lim: null }, tpm: { used: 0, lim: null }, stop: 0 }, own = gmO.lim[id] || {};
+  /* несколько ключей — лимиты того, с которым пойдёт следующий шаг */
+  const all = window.gmKAll || [], A = all.length > 1 ? gmActive() : null, ai = A ? all.indexOf(A) : 0;
+  const L = (A ? A.limits || [] : gmLim).find(x => x.id === id) || { day: { used: 0, lim: null }, rpm: { used: 0, lim: null }, tpm: { used: 0, lim: null }, stop: 0 }, own = gmO.lim[id] || {};
   const lim = (x, k) => +own[k] > 0 ? +own[k] : x.lim;
-  $('#gm-ql').textContent = 'Лимиты · ' + (m ? m.name : id);
-  const tier = { free: 'Free', paid: 'платный' }[L.tier || gmTier] || '';
+  $('#gm-ql').textContent = 'Лимиты · ' + (m ? m.name : id) + (A ? ' · ' + (ai ? 'запасной ключ ' + ai : 'основной ключ') : '');
+  const tier = { free: 'Free', paid: 'платный' }[L.tier || (A ? A.tier : gmTier)] || '';
   $('#gm-qn').textContent = tier;
   const row = (name, used, max, tail) => {
     const r = document.createElement('div'), left = max > 0 ? Math.max(0, 1 - used / max) : null;
@@ -1987,6 +2062,7 @@ helpOf = function (k) {
     gmap: ['Google Карты', '<p>Места, адреса, часы работы, отзывы и маршруты из Google Карт — с ссылками на них под ответом.</p>'],
     gcache: ['Кэш', '<p>Google берёт повторяющееся начало запроса из кэша — это в 10 раз дешевле (у Gemini 4 — в 20) и быстрее.</p><p><b>Автоматический</b> — Google сам решает, когда сработает кэш (бесплатно, но без гарантии). Personal Computer держит начало запроса неизменным, чтобы кэш срабатывал чаще.</p><p><b>Гарантированный</b> — Personal Computer сам кладёт разговор в кэш Google на 10 минут и продлевает его: скидка на каждом шаге, но хранение оплачивается по часам. Выгоден в длинных задачах. Gemini 4 так не умеет — у неё только автоматический.</p>'],
     gtier: ['Скорость', '<p><b>Обычная</b> — как у Google по умолчанию.</p><p><b>Экономная (Flex)</b> — вдвое дешевле, но ответ может идти дольше: Google обрабатывает запрос, когда есть свободные мощности.</p><p><b>Быстрая (Priority)</b> — в 1,8 раза дороже, зато без очереди.</p><p>Экономная и быстрая — только для платного уровня Google.</p>'],
+    gkeys: ['Запасные ключи', '<p>Основной ключ упёрся в лимит (в минуту или на сутки) или Google его не принял — следующий шаг сам идёт через запасной, без ожидания. Освободился основной — Personal Computer вернётся к нему.</p><p><b>Важно:</b> лимиты Google — на весь проект, а не на ключ. Запасной ключ поможет, только если он создан в <b>другом проекте</b> Google (на aistudio.google.com/apikey → «Create API key» → новый проект, или другой аккаунт).</p><p>Ключ проверяется сразу, как вставишь. Под каждым ключом — что с ним сейчас: готов, ждёт минуту или исчерпал сутки. До 10 запасных ключей; на сервере они хранятся так же, как основной.</p>'],
     glim: ['Мои лимиты', '<p>Знаешь лимиты своего проекта (aistudio.google.com/rate-limit)? Впиши их для выбранной модели — Personal Computer покажет, сколько осталось, и сам подождёт, а не упрётся в лимит в минуту.</p><p>Пусто — лимиты узнаются из ответов Google.</p>'],
     gmedia: ['Качество картинок', '<p>Сколько токенов тратить на картинки и PDF. <b>Низкое</b> — дешевле и быстрее, хватает для скриншотов с крупным текстом. <b>Высокое</b> — мелкий текст и детали. По умолчанию — как решит Google.</p>'],
     gsafe: ['Фильтры Google', '<p>Google проверяет ответы и может оборвать их, если сочтёт спорными (медицина, оружие, грубость…). Выключи — и такие ответы будут доходить до конца.</p><p>Совсем запрещённое Google блокирует всегда — это не отключается.</p>'],

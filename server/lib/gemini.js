@@ -222,8 +222,10 @@ export function quotaOf(j) {
   const wait = m ? Math.ceil(+m[1] * 1000) : said ? Math.ceil(+said[1] * (said[2] === 'ms' ? 1 : 1000)) : 0;
   return { v: out, wait };
 }
-function learn(key, model, q) {
+function learn(key, model, q, minute) {
   const { k, m } = slot(key, model);
+  /* лимит в минуту: ключ «остывает», пока Google не разрешит снова (запасной ключ берётся сразу) */
+  if (minute) m.cool = Date.now() + Math.min(Math.max(q.wait || 60e3, 1000), 120e3);
   for (const x of q.v) {
     if (x.lim != null && x.lim >= 0) m.lim[x.kind] = x.lim;
     if (x.free) k.tier = 'free'; else if (x.lim > 0 && !k.tier) k.tier = 'paid';
@@ -242,9 +244,30 @@ export function limits(key, model, own = {}) {
   return {
     tier: k.tier || '', day: { used: m.rpd, lim: rpd.n, src: rpd.src, reset: ptReset() },
     rpm: { used: reqMin, lim: rpm.n, src: rpm.src, free: first ? first + 60e3 : 0 }, tpm: { used: tokMin, lim: tpm.n, src: tpm.src },
-    stop: m.stop && m.stop > Date.now() ? m.stop : 0, at: m.at || 0,
+    stop: m.stop && m.stop > Date.now() ? m.stop : 0, cool: m.cool && m.cool > Date.now() ? m.cool : 0, at: m.at || 0,
   };
 }
+/* ---------- запасные ключи ----------
+   Основной ключ и запасные (до 10) — по порядку. Шаг идёт с первым ключом, который не упёрся в лимит: не исчерпал сутки,
+   не «остывает» после лимита в минуту, не набрал свой потолок в минуту и не отвергнут Google (неверный, без денег).
+   Лимиты Google — на проект, поэтому запасной ключ помогает, только если он из другого проекта Google */
+const BADK = new Map();
+export const keysOf = (key, keys = []) => [...new Set([key, ...(Array.isArray(keys) ? keys : [])].map(k => String(k || '').trim()).filter(Boolean))].slice(0, 11);
+/* насколько ключ сейчас годится: 0 — готов, 1 — ждёт минуту, 2 — исчерпал сутки, 3 — Google его не принимает */
+export function keyState(key, model, own = {}) {
+  const now = Date.now();
+  if ((BADK.get(kh(key))?.until || 0) > now) return 3;
+  const { m } = slot(key, model);
+  if (m.stop > now) return 2;
+  if (m.cool > now || waitFor(key, model, own, 0) > 0) return 1;
+  return 0;
+}
+export function pickKey(keys, model, own = {}, skip = null) {
+  let best = '', bs = 9;
+  for (const k of keys) { if (k === skip) continue; const st = keyState(k, model, own); if (st < bs) { best = k; bs = st; } if (!st) break; }
+  return best || keys[0] || '';
+}
+export const keyBad = key => { const b = BADK.get(kh(key)); return b && b.until > Date.now() ? b.why : ''; };
 /* все модели ключа, о которых что-то известно (для карточки в настройках) */
 export function limitsAll(key, own = {}) {
   if (!key) return [];
@@ -489,7 +512,7 @@ async function explicit(body, { key, model, conv, info, signal, onNote }) {
   if (!info.x || !conv) return { body };
   const head = { model: 'models/' + model, ...(body.systemInstruction ? { systemInstruction: body.systemInstruction } : {}), ...(body.tools ? { tools: body.tools } : {}), ...(body.toolConfig ? { toolConfig: body.toolConfig } : {}) };
   const hh = hsh(head), cs = body.contents, n = cs.length - 1, st = XC.get(conv), now = Date.now();
-  const ok = st && st.hh === hh && st.n <= n && st.exp - now > 30e3 && hsh(cs.slice(0, st.n)) === st.ch;
+  const ok = st && st.kk === kh(key) && st.hh === hh && st.n <= n && st.exp - now > 30e3 && hsh(cs.slice(0, st.n)) === st.ch;
   const tail = ok ? estTok(cs.slice(st.n, n)) : 0, min = BAD.x.get(model) || info.min;
   let use = ok ? st : null, made = 0;
   /* нужен новый кэш: старого нет (или начало другое), либо хвост вырос вдвое */
@@ -498,10 +521,10 @@ async function explicit(body, { key, model, conv, info, signal, onNote }) {
     if (est >= min * 1.1) {
       const r = await xreq('POST', apiBase() + '/cachedContents', key, { ...head, contents: pre, ttl: TTL + 's', displayName: 'personal-computer' }, signal).catch(() => null);
       if (r?.ok && typeof r.j?.name === 'string') {
-        if (st && st.name !== r.j.name) xdrop(key, st.name);
-        use = { name: r.j.name, hh, n, ch: hsh(pre), tok: num(r.j.usageMetadata?.totalTokenCount) || est, exp: Date.parse(r.j.expireTime) || now + TTL * 1000 };
+        if (st && st.name !== r.j.name) xdrop(st.key || key, st.name);
+        use = { name: r.j.name, key, kk: kh(key), hh, n, ch: hsh(pre), tok: num(r.j.usageMetadata?.totalTokenCount) || est, exp: Date.parse(r.j.expireTime) || now + TTL * 1000 };
         XC.set(conv, use); made = use.tok;
-        if (XC.size > 200) { const [k0, v0] = XC.entries().next().value; XC.delete(k0); xdrop(key, v0.name); }
+        if (XC.size > 200) { const [k0, v0] = XC.entries().next().value; XC.delete(k0); xdrop(v0.key || key, v0.name); }
       } else if (r && r.status === 400 && /min|small|at least|too few|token count/i.test(r.t)) {
         /* мало токенов для кэша этой модели — запомним порог повыше и пока без явного кэша */
         BAD.x.set(model, Math.round(Math.max(min, est) * 1.5));
@@ -521,7 +544,7 @@ async function explicit(body, { key, model, conv, info, signal, onNote }) {
   const { systemInstruction, tools, toolConfig, ...rest } = body;
   return { body: { ...rest, cachedContent: use.name, contents: cs.slice(use.n) }, x: { tok: use.tok, made, name: use.name } };
 }
-export function dropCache(conv, key) { const st = XC.get(conv); if (st) { XC.delete(conv); xdrop(key, st.name); } }
+export function dropCache(conv, key) { const st = XC.get(conv); if (st) { XC.delete(conv); xdrop(st.key || key, st.name); } }
 
 /* ---------- ошибки Google → человеческий текст ----------
    флаги: retry — временное (подождать: waitMs — сколько сказал Google), long — переписка не влезла (ужать), sig — подписи,
@@ -707,7 +730,11 @@ export function emptyWhy({ finish, think, block, fmsg }) {
    Сам повторяет то, что повтором лечится (пока пользователь ничего не увидел): лимит в минуту, перегрузка, сеть, схемы
    инструментов, уровень размышления, подписи, встроенные инструменты, явный кэш, слишком длинная переписка.
    onNote — заметка в журнал агента, onTool — строка журнала о работе инструментов Google */
-export async function turn({ key, model, sys, tools = [], msgs = [], think = true, effort = '', opts = {}, conv = '', signal, onText, onNote, onTool, retries = true }) {
+export async function turn({ key, keys = [], model, sys, tools = [], msgs = [], think = true, effort = '', opts = {}, conv = '', signal, onText, onNote, onTool, retries = true }) {
+  const K = keysOf(key, keys), no = k => K.indexOf(k) ? 'запасной ключ ' + K.indexOf(k) : 'основной ключ';
+  const o0 = optsOf(opts);
+  key = pickKey(K, model, o0.lim[model] || {});
+  if (K.length > 1 && key !== K[0]) onNote?.('Google: основной ключ упёрся в лимит — работаю через ' + no(key));
   if (!key) throw E('Вставь ключ Google (Gemini API): настройки → Модель → «Google (Gemini API)». Ключ бесплатно создаётся на ' + AISTUDIO + '/apikey.', { status: 401, auth: true, detail: '' });
   await catalog(key).catch(() => {});
   const o = optsOf(opts), own = o.lim[model] || {};
@@ -755,10 +782,20 @@ export async function turn({ key, model, sys, tools = [], msgs = [], think = tru
       const made = xc?.made && info.price ? xc.made * (priceOf(info, { tier: o.tier }).in) / 1e6 : 0;
       return { text, calls, used: use?.total || 0, ...(use ? { use: { in: use.in, out: use.out, rs: use.rs, hit: use.hit, ck: 1 }, cache: { in: use.in, hit: use.hit } } : {}),
         ...(res.think ? { think: res.think } : {}), rs: { gm }, finish: res.finish,
-        ...(cost ? { usd: cost.usd + store + made, saved: cost.saved } : {}), ...(xc ? { xcache: xc.tok } : {}), ...(res.ver ? { ver: res.ver } : {}) };
+        ...(cost ? { usd: cost.usd + store + made, saved: cost.saved } : {}), ...(xc ? { xcache: xc.tok } : {}), ...(res.ver ? { ver: res.ver } : {}), ...(K.length > 1 ? { keyNo: K.indexOf(key) } : {}) };
     } catch (e) {
       if (signal?.aborted) throw e;
-      if (e.quota) { unnote(key, model, row); learn(key, model, e.q || { v: [] }); }
+      if (e.quota) { unnote(key, model, row); learn(key, model, e.q || { v: [] }, !!e.retry); }
+      /* ключ отвергнут Google (неверный, заблокирован, нет денег, не подтверждён) — запомним на 10 минут */
+      if (!streamed && (e.auth || e.money || e.verify) && K.length > 1) BADK.set(kh(key), { until: Date.now() + 600e3, why: e.human || e.message });
+      /* упёрлись в лимит или ключ не принят — сразу на следующий ключ, который ещё может */
+      if (!streamed && K.length > 1 && (e.quota || e.auth || e.money || e.verify)) {
+        const nx = pickKey(K, model, own, key);
+        if (nx && nx !== key && keyState(nx, model, own) < (e.quota && !e.retry ? 2 : e.quota ? 1 : 3)) {
+          onNote?.('Google: ' + no(key) + (e.quota ? ' упёрся в лимит ' + (e.retry ? 'в минуту' : 'на сутки') : ' не принят (' + String(e.human || e.message).slice(0, 120) + ')') + ' — переключаюсь на ' + no(nx));
+          key = nx; continue;
+        }
+      }
       if (!streamed && retries) {
         if (e.long && shrink < 3) { shrink++; continue; }
         if (e.sig && !plain) { plain = true; continue; }
@@ -771,7 +808,9 @@ export async function turn({ key, model, sys, tools = [], msgs = [], think = tru
         if (e.quota && e.retry && waits < 6) {
           const ms = Math.min(Math.max(e.waitMs || [5000, 10000, 20000, 30000, 60000, 60000][waits], 1000) + 500, 66000);
           if (!waits) onNote?.('Google: лимит в минуту у «' + info.name + '» — жду ' + Math.ceil(ms / 1000) + ' с и повторяю');
-          waits++; await sleep(ms, signal); if (signal?.aborted) throw signal.reason; continue;
+          waits++; await sleep(ms, signal); if (signal?.aborted) throw signal.reason;
+          if (K.length > 1) key = pickKey(K, model, own);
+          continue;
         }
       }
       const net = !e.human && (e instanceof TypeError || idle.signal.aborted || e.name === 'AbortError');
@@ -781,7 +820,8 @@ export async function turn({ key, model, sys, tools = [], msgs = [], think = tru
         tries++; await sleep(ms, signal); if (signal?.aborted) throw signal.reason; continue;
       }
       if (net) throw E(idle.signal.aborted ? idleText('Google') : netErr(e).human, { detail: '' });
-      if (e.quota && e.retry) e.human = e.message = 'Google: лимит запросов в минуту у модели «' + info.name + '» так и не освободился. Подожди минуту и нажми «Повторить» — или задай паузу между шагами в настройках → Модель.';
+      if (e.quota && !e.retry && K.length > 1) e.human = e.message = e.message + ' Запасные ключи (' + (K.length - 1) + ') тоже исчерпали лимит на сутки.';
+      if (e.quota && e.retry) e.human = e.message = 'Google: лимит запросов в минуту у модели «' + info.name + '» так и не освободился' + (K.length > 1 ? ' ни на одном из ключей (' + K.length + ')' : '') + '. Подожди минуту и нажми «Повторить» — или задай паузу между шагами в настройках → Модель.';
       throw e;
     } finally { clearTimeout(it); }
   }
@@ -789,18 +829,24 @@ export async function turn({ key, model, sys, tools = [], msgs = [], think = tru
 const NOTED = new Set();
 
 /* короткий вопрос без инструментов (название чата): самая дешёвая быстрая модель, без размышлений (или минимальных) */
-export async function ask({ key, model, prompt, opts = {}, signal }) {
+export async function ask({ key, keys = [], model, prompt, opts = {}, signal }) {
   const L = last || [];
   const fast = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-2.5-flash-lite'].find(id => L.some(m => m.id === id)) || model;
   const info = modelInfo(fast);
-  const r = await turn({ key, model: fast, msgs: [{ role: 'user', content: prompt }], think: false, effort: info?.lv?.[0] || 'minimal', opts: { ...optsOf(opts), search: false, url: false, code: false, maps: false, cache: 'auto' }, signal, retries: true });
+  const r = await turn({ key, keys, model: fast, msgs: [{ role: 'user', content: prompt }], think: false, effort: info?.lv?.[0] || 'minimal', opts: { ...optsOf(opts), search: false, url: false, code: false, maps: false, cache: 'auto' }, signal, retries: true });
   return r.text;
 }
 
 /* проверка в настройках: модели (умения, цены, бесплатный ли тариф), подходит ли ключ, тариф и лимиты */
-export async function check(key, opts = {}) {
+export async function check(key, opts = {}, backups = []) {
   const pack = (list, x = {}) => ({ models: list.map(m => m.id), info: list, efforts: EFFORT_NAMES, tiers: TIERS, def: pickModel(list), ...x });
   if (!key) return pack(fallback(), { needKey: true });
   const list = await catalog(key, true), o = optsOf(opts);
-  return pack(list, { limits: limitsAll(key, o.lim), tier: (ldoc().v.keys[kh(key)] || {}).tier || '', ptReset: ptReset() });
+  /* запасные ключи: подходит ли (список моделей — из памяти на 10 минут), что с лимитами у каждого */
+  const keys = await Promise.all(keysOf(key, backups).map(async (k, i) => {
+    let err = i ? '' : keyBad(k);
+    if (i) { try { await catalog(k); BADK.delete(kh(k)); } catch (e) { err = e.human || e.message || 'не подошёл'; if (e.auth || e.money || e.verify) BADK.set(kh(k), { until: Date.now() + 600e3, why: err }); } }
+    return { id: kh(k), tail: k.slice(-4), main: !i, ...(err ? { err: String(err).slice(0, 300) } : {}), tier: (ldoc().v.keys[kh(k)] || {}).tier || '', limits: limitsAll(k, o.lim) };
+  }));
+  return pack(list, { limits: limitsAll(key, o.lim), tier: (ldoc().v.keys[kh(key)] || {}).tier || '', ptReset: ptReset(), ...(keys.length > 1 ? { keys } : {}) });
 }
