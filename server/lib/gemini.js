@@ -248,8 +248,8 @@ export function limits(key, model, own = {}) {
   };
 }
 /* ---------- запасные ключи ----------
-   Основной ключ и запасные (до 10) — по порядку. Шаг идёт с первым ключом, который не упёрся в лимит: не исчерпал сутки,
-   не «остывает» после лимита в минуту, не набрал свой потолок в минуту и не отвергнут Google (неверный, без денег).
+   Основной ключ и запасные (до 10) — по кругу. Работаем на текущем ключе, пока он не упрётся в лимит (исчерпал сутки,
+   «остывает» после лимита в минуту, набрал свой потолок в минуту или отвергнут Google), тогда — следующий готовый.
    Лимиты Google — на проект, поэтому запасной ключ помогает, только если он из другого проекта Google */
 const BADK = new Map();
 export const keysOf = (key, keys = []) => [...new Set([key, ...(Array.isArray(keys) ? keys : [])].map(k => String(k || '').trim()).filter(Boolean))].slice(0, 11);
@@ -262,10 +262,23 @@ export function keyState(key, model, own = {}) {
   if (m.cool > now || waitFor(key, model, own, 0) > 0) return 1;
   return 0;
 }
+/* текущий ключ набора: на нём работаем, пока он не упрётся в лимит; потом — следующий по кругу (после последнего — снова первый).
+   Запоминается в data/gemini-limits.json (набор узнаётся по основному ключу) */
+export function curKey(keys) {
+  const c = (ldoc().v.cur || {})[kh(keys[0] || '')], i = c ? keys.findIndex(k => kh(k) === c) : -1;
+  return keys[i >= 0 ? i : 0] || '';
+}
+export function useKey(keys, k) {
+  if (!keys.length || !k || curKey(keys) === k) return;
+  const c = ldoc().v.cur ||= {};
+  c[kh(keys[0])] = kh(k); ldoc().save();
+}
+/* какой ключ пойдёт: текущий, если не упёрся в лимит; иначе первый готовый следующий по кругу; готовых нет — наименее занятый */
 export function pickKey(keys, model, own = {}, skip = null) {
+  const n = keys.length, at = Math.max(0, keys.indexOf(curKey(keys)));
   let best = '', bs = 9;
-  for (const k of keys) { if (k === skip) continue; const st = keyState(k, model, own); if (st < bs) { best = k; bs = st; } if (!st) break; }
-  return best || keys[0] || '';
+  for (let i = 0; i < n; i++) { const k = keys[(at + i) % n]; if (k === skip) continue; const st = keyState(k, model, own); if (st < bs) { best = k; bs = st; } if (!st) break; }
+  return best || keys[at] || '';
 }
 export const keyBad = key => { const b = BADK.get(kh(key)); return b && b.until > Date.now() ? b.why : ''; };
 /* все модели ключа, о которых что-то известно (для карточки в настройках) */
@@ -732,9 +745,11 @@ export function emptyWhy({ finish, think, block, fmsg }) {
    onNote — заметка в журнал агента, onTool — строка журнала о работе инструментов Google */
 export async function turn({ key, keys = [], model, sys, tools = [], msgs = [], think = true, effort = '', opts = {}, conv = '', signal, onText, onNote, onTool, retries = true }) {
   const K = keysOf(key, keys), no = k => K.indexOf(k) ? 'запасной ключ ' + K.indexOf(k) : 'основной ключ';
-  const o0 = optsOf(opts);
-  key = pickKey(K, model, o0.lim[model] || {});
-  if (K.length > 1 && key !== K[0]) onNote?.('Google: основной ключ упёрся в лимит — работаю через ' + no(key));
+  const o0 = optsOf(opts), WHY = ['', 'упёрся в лимит в минуту', 'исчерпал лимит на сутки', 'не принят Google'];
+  /* переход на другой ключ: одна заметка в чат, дальше работаем на нём молча, пока и он не упрётся в лимит */
+  const go = (nx, why) => { if (!nx || nx === key) return; onNote?.('Google: ' + no(key) + ' ' + why + ' — дальше работаю через ' + no(nx)); key = nx; useKey(K, nx); };
+  key = curKey(K);
+  if (K.length > 1) { const nx = pickKey(K, model, o0.lim[model] || {}); go(nx, WHY[keyState(key, model, o0.lim[model] || {})] || 'упёрся в лимит'); }
   if (!key) throw E('Вставь ключ Google (Gemini API): настройки → Модель → «Google (Gemini API)». Ключ бесплатно создаётся на ' + AISTUDIO + '/apikey.', { status: 401, auth: true, detail: '' });
   await catalog(key).catch(() => {});
   const o = optsOf(opts), own = o.lim[model] || {};
@@ -792,8 +807,8 @@ export async function turn({ key, keys = [], model, sys, tools = [], msgs = [], 
       if (!streamed && K.length > 1 && (e.quota || e.auth || e.money || e.verify)) {
         const nx = pickKey(K, model, own, key);
         if (nx && nx !== key && keyState(nx, model, own) < (e.quota && !e.retry ? 2 : e.quota ? 1 : 3)) {
-          onNote?.('Google: ' + no(key) + (e.quota ? ' упёрся в лимит ' + (e.retry ? 'в минуту' : 'на сутки') : ' не принят (' + String(e.human || e.message).slice(0, 120) + ')') + ' — переключаюсь на ' + no(nx));
-          key = nx; continue;
+          go(nx, e.quota ? (e.retry ? WHY[1] : WHY[2]) : 'не принят (' + String(e.human || e.message).slice(0, 120) + ')');
+          continue;
         }
       }
       if (!streamed && retries) {
@@ -809,7 +824,7 @@ export async function turn({ key, keys = [], model, sys, tools = [], msgs = [], 
           const ms = Math.min(Math.max(e.waitMs || [5000, 10000, 20000, 30000, 60000, 60000][waits], 1000) + 500, 66000);
           if (!waits) onNote?.('Google: лимит в минуту у «' + info.name + '» — жду ' + Math.ceil(ms / 1000) + ' с и повторяю');
           waits++; await sleep(ms, signal); if (signal?.aborted) throw signal.reason;
-          if (K.length > 1) key = pickKey(K, model, own);
+          if (K.length > 1) go(pickKey(K, model, own), WHY[1]);
           continue;
         }
       }
@@ -820,7 +835,7 @@ export async function turn({ key, keys = [], model, sys, tools = [], msgs = [], 
         tries++; await sleep(ms, signal); if (signal?.aborted) throw signal.reason; continue;
       }
       if (net) throw E(idle.signal.aborted ? idleText('Google') : netErr(e).human, { detail: '' });
-      if (e.quota && !e.retry && K.length > 1) e.human = e.message = e.message + ' Запасные ключи (' + (K.length - 1) + ') тоже исчерпали лимит на сутки.';
+      if (e.quota && !e.retry && K.length > 1) e.human = e.message = 'Google: у всех ключей (' + K.length + ') закончился лимит на сутки. ' + e.message;
       if (e.quota && e.retry) e.human = e.message = 'Google: лимит запросов в минуту у модели «' + info.name + '» так и не освободился' + (K.length > 1 ? ' ни на одном из ключей (' + K.length + ')' : '') + '. Подожди минуту и нажми «Повторить» — или задай паузу между шагами в настройках → Модель.';
       throw e;
     } finally { clearTimeout(it); }
