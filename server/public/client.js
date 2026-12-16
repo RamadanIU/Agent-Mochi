@@ -162,6 +162,12 @@ dialog.dsw.nob{width:min(640px,calc(100% - 24px));height:fit-content}.dsw.nob .d
 @media(max-width:559px){dialog.dsw:not(.nob){width:100%;height:100dvh;margin:0;border-width:0}.dsw-b{padding:10px 10px 12px}
   dialog.dsw.nob{width:calc(100% - 20px);max-height:calc(100dvh - 20px);margin:auto}.dsw.nob .dsw-b{min-height:0}.dsw.nob .dsw-no{flex:0 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}
   .dsw-no .hcmd{flex-wrap:wrap}.dsw-no .hcmd code{min-width:0;overflow-wrap:anywhere}}
+/* картинка во весь размер (журнал, «Шаги») — окном поверх всего, без новой вкладки */
+dialog.imv{width:min(1100px,calc(100% - 24px));max-width:none;max-height:calc(100dvh - 24px);margin:auto}
+.imv-b{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:12px;background:var(--bg);overflow:auto}
+.imv-b img{display:block;max-width:100%;max-height:calc(100dvh - 170px);object-fit:contain;image-rendering:auto}
+#imv .wfoot{gap:12px}#imv-x2{margin-left:auto}#imv-dl{color:var(--mut);text-decoration:none}@media(hover:hover){#imv-dl:hover{color:var(--acc)}}
+@media(max-width:559px){dialog.imv{width:100%;height:100dvh;max-height:none;margin:0;border-width:0}.imv-b{padding:6px}}
 /* действие в карточке аккаунта и под входом: «Пройти проверку», «Войти в окне DeepSeek» */
 .wa-do{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0 0}.wa-do[hidden]{display:none}
 .wa-do .pbtn{width:auto;margin:2px}.wa-do .pbtn .pi{--ico:var(--j-shield)}
@@ -2307,6 +2313,32 @@ $('#c-mpick').onclick = () => mpOpen({
   onPick: id => { mi().value = id; for (const t of ['input', 'change']) mi().dispatchEvent(new Event(t, { bubbles: true })); }
 });
 mi().addEventListener('keydown', e => { if (e.key === 'ArrowDown' && !e.altKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); $('#c-mpick').click(); } });
+
+/* ---------- картинка во весь размер ----------
+   Миниатюры шагов view_image (журнал в шапке, окно «Шаги») — ссылки на api/files/<id>. В новой вкладке картинка не
+   открылась бы: вход — cookie SameSite=Strict, а из установленного приложения браузер считает такой переход чужим и
+   cookie не шлёт («нужен вход»). Поэтому обычное нажатие открывает её здесь, окном поверх всего; Ctrl/⌘/Shift — как ссылка */
+const imv = document.createElement('dialog');
+imv.id = 'imv'; imv.className = 'win imv'; imv.setAttribute('aria-labelledby', 'imv-t');
+imv.innerHTML = `<div class="wbar"><button class="wx" id="imv-x" type="button" aria-label="Закрыть"><i class="pi"></i></button><b id="imv-t">Картинка</b><span></span></div>
+<div class="imv-b"><img id="imv-img" alt=""></div>
+<div class="wfoot"><a class="lnk" id="imv-dl" download>Скачать</a><button class="p" id="imv-x2" type="button">Закрыть</button></div>`;
+document.body.append(imv);
+$('#imv-x').onclick = $('#imv-x2').onclick = () => imv.close();
+imv.addEventListener('click', e => { if (e.target === imv || e.target.classList.contains('imv-b')) imv.close(); });
+imv.addEventListener('close', () => $('#imv-img').removeAttribute('src'));
+window.viewImage = (url, alt) => {
+  const im = $('#imv-img'), t = String(alt || '').replace(/^Картинка\s*/, '') || 'Картинка';
+  im.src = url; im.alt = alt || 'Картинка'; $('#imv-t').textContent = t;
+  $('#imv-dl').href = url + (url.includes('?') ? '&' : '?') + 'dl=1';
+  if (!imv.open) imv.showModal();
+};
+document.addEventListener('click', e => {
+  const a = e.target.closest?.('a.jimg, a.ins-img');
+  if (!a || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  viewImage(a.getAttribute('href'), a.querySelector('img')?.alt);
+});
 
 /* ---------- окно проверки DeepSeek ----------
    Сайт попросил подтвердить, что ты не робот, или не узнал устройство при входе по паролю. Сервер открывает
