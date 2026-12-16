@@ -388,6 +388,10 @@ test('view_image: картинка с диска приходит модели �
   assert.equal(im.status, 200);
   assert.equal(im.headers.get('content-type'), 'image/png');
   assert.deepEqual(Buffer.from(await im.arrayBuffer()), png);
+  /* и вкладка «Шаги» в «Сводке» (долгое нажатие на компьютер) получает ту же картинку */
+  const ins = await (await c('/api/chat/insight')).json();
+  const rows = ins.tasks.flatMap(t => t.steps.flatMap(s => s.tools)).filter(x => x.name === 'view_image');
+  assert.deepEqual(rows.map(x => x.fid), [tools[0].fid, undefined]);
   /* картинка ушла модели целиком, а в системной подсказке есть про view_image */
   const req = model.calls.at(-1).body;
   assert.equal(req.messages.at(-1).content.find(x => x.type === 'image_url').image_url.url, 'data:image/png;base64,' + png.toString('base64'));

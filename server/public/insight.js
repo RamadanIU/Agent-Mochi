@@ -254,6 +254,9 @@ li[data-s=run] .ins-mk{-webkit-mask:none;mask:none;background:var(--p4);animatio
 li[data-s=bad] .ins-tn{color:var(--err)}
 .ins-tm{grid-column:2;min-width:0;font:var(--n-sm);color:var(--mut);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .ins-tdt{margin:3px 0 8px 21px}
+.ins-img{display:block;width:max-content;max-width:calc(100% - 22px);margin:4px 0 8px 22px;line-height:0;background:var(--bg);box-shadow:var(--sh2)}
+.ins-img img{display:block;height:140px;max-width:100%;object-fit:contain}
+.ins-img:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .ins-pre{margin:0 0 6px;padding:7px 9px 6px;max-height:190px;overflow:auto;background:var(--bg);color:var(--fg);font:var(--n-sm);white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:var(--sh2)}
 .ins-pre.er{color:var(--err)}
 .ins-tdt p{margin:0 0 4px;font:var(--n-sm);color:var(--mut);overflow-wrap:anywhere}
@@ -638,7 +641,9 @@ function toolRow(t) {
   const inner = `<i class="ins-mk"></i><span class="ins-tn">${esc(lab ? t.label : t.name)}</span><span class="ins-tm">${[lab ? esc(t.name) : '', ms, t.tok ? kf(t.tok) + ' ток.' : ''].filter(Boolean).join(' · ')}</span>`;
   const sub = t.sub ? `<p>помощник: ${esc([t.sub.model, t.sub.provider].filter(Boolean).join(' · '))}${t.sub.status ? ' · ' + esc(t.sub.status) : ''}${t.sub.steps ? ' · шагов ' + num(t.sub.steps) : ''}</p>` : '';
   const dt = on ? `<div class="ins-tdt">${t.hint ? `<pre class="ins-pre">${esc(t.hint)}</pre>` : ''}${t.code != null ? `<p>код выхода: ${esc(t.code)}</p>` : ''}${t.tail ? `<pre class="ins-pre er">${esc(t.tail)}</pre>` : ''}${sub}${t.tok ? `<p>результат занял в окне ~${num(t.tok)} токенов</p>` : ''}</div>` : '';
-  return `<li data-s="${esc(t.state)}">${det ? `<button class="ins-tb" type="button" data-k="${key}" aria-expanded="${on}">${inner}</button>` : `<div class="ins-tb">${inner}</div>`}${dt}</li>`;
+  /* view_image: сама картинка, которую посмотрела модель (нажатие — во весь размер) */
+  const img = /^[0-9a-f]{24}$/.test(t.fid || '') ? `<a class="ins-img" href="api/files/${t.fid}" target="_blank" rel="noopener" title="Открыть во весь размер"><img src="api/files/${t.fid}" alt="${esc('Картинка ' + String(t.hint || '').split('/').pop())}" loading="lazy" decoding="async"></a>` : '';
+  return `<li data-s="${esc(t.state)}">${det ? `<button class="ins-tb" type="button" data-k="${key}" aria-expanded="${on}">${inner}</button>` : `<div class="ins-tb">${inner}</div>`}${img}${dt}</li>`;
 }
 function stepRow(s, t) {
   if (s.legacy) return `<li class="ins-s"><div class="ins-sh"><b>Раньше</b><span>до учёта шагов: токенов нет</span></div><ul class="ins-tl">${s.tools.map(toolRow).join('')}</ul></li>`;

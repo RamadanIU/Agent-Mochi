@@ -694,7 +694,7 @@ export class Chat extends EventEmitter {
     for (const s of rows) into(s.seq).steps.push(s);
     for (const e of tl) {
       const row = { seq: e.seq, name: e.name, label: e.label || e.name, state: e.state, t: e.t, ...(e.u ? { u: e.u } : {}), ...(e.code ? { code: e.code } : {}), ...(e.tail ? { tail: e.tail } : {}),
-        ...(e.hint ? { hint: String(e.hint).slice(0, 600) } : {}), ...(e.tok ? { tok: e.tok } : {}), ...(e.sub ? { sub: e.sub } : {}) };
+        ...(e.hint ? { hint: String(e.hint).slice(0, 600) } : {}), ...(e.tok ? { tok: e.tok } : {}), ...(e.sub ? { sub: e.sub } : {}), ...(e.fid ? { fid: e.fid } : {}) };
       const s = byN.get(e.st);
       if (s) { s.tools.push(row); continue; }
       /* записи без учёта шага (чат до обновления или шаг уже вытеснен): одной группой в своей задаче */
