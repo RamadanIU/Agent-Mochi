@@ -107,7 +107,8 @@
 /* облачко рядом с компьютером */
 :root[data-theme=modern] .rbub{top:6px;display:grid;grid-template-columns:minmax(0,1fr) auto;left:calc(var(--pcw,46px) + 20px);padding:6px 11px;border-radius:12px;background:var(--card);color:var(--fg);font:400 13px/1.4 var(--sans);box-shadow:0 0 0 1px var(--bd),var(--sh-m)}
 :root[data-theme=modern] #petbar.wide .rbub{top:6px;left:calc(var(--pcw,50px) + 24px)}
-/* панель низкая — строка хода под текстом не помещается: шаг, время и субагент — колонкой справа, за тонкой чертой.
+:root[data-theme=modern] :is(#v-files,#v-term){top:0}
+/* шаг, время и субагент — колонкой справа от текста, за тонкой чертой (на узком телефоне — строкой под текстом).
    Колонка — только в первой строке сетки: растянутая на две, она в Chrome раздувает облачко, когда текст подрезан */
 :root[data-theme=modern] .rbub .bm{grid-area:1/1;align-self:center}:root[data-theme=modern] .bsub{grid-area:2/1/3/3}:root[data-theme=modern] .bm.cut+.bsub{grid-area:1/1;align-self:center}
 :root[data-theme=modern] .bmeta{grid-area:1/2;align-self:center;display:grid;grid-template-columns:auto auto minmax(0,auto);justify-content:space-between;align-items:center;row-gap:6px;min-width:0;max-width:230px;margin-left:11px;padding:1px 0 1px 11px;border-left:1px solid var(--bd);font:500 11px/1.2 var(--sans)}
@@ -118,9 +119,9 @@
 :root[data-theme=modern] .bmeta:not(:has(>:not([hidden]))){display:none}
 /* телефон: облачко плотнее (правило — после основного, иначе то перебьёт) */
 @media(max-width:719px){:root[data-theme=modern] .rbub{padding:6px 10px;font-size:12.5px;line-height:1.4}:root[data-theme=modern] .rbub .bsub{font-size:11.5px}}
-/* узкий телефон: ширину — тексту; в колонке время и полоска, номер шага — только когда шаги на исходе, у субагента — точка и шаги */
-@media(max-width:519px){:root[data-theme=modern] .bmeta{min-width:44px;max-width:120px;margin-left:9px;padding-left:9px}
- :root[data-theme=modern] .bft b:not(.near){display:none}:root[data-theme=modern] .bmeta .bsa{margin-left:8px}:root[data-theme=modern] .bsa .bsm{display:none}}
+/* узкий телефон: ширину — тексту, а шаг, время, полоска и субагент — строкой под ним, целиком (облачко растёт вниз) */
+@media(max-width:519px){:root[data-theme=modern] .bmeta{grid-area:3/1/4/3;grid-template-columns:auto auto minmax(0,1fr);justify-content:start;max-width:none;margin:6px 0 0;padding:6px 0 0;border-left:0;border-top:1px solid var(--bd)}
+ :root[data-theme=modern] .bmeta .bsa{margin-left:12px}}
 :root[data-theme=modern] .rbub .clip.fade{-webkit-mask-image:linear-gradient(transparent,#000 7px);mask-image:linear-gradient(transparent,#000 7px)}
 :root[data-theme=modern] .rbub::before{left:-5px;top:14px;width:9px;height:9px;background:var(--card);transform:rotate(45deg);transform-origin:center;box-shadow:-1px 1px 0 0 var(--bd);border-radius:0 0 0 2px}
 :root[data-theme=modern] .rbub .bi{width:13px;height:13px;margin-right:7px;vertical-align:-2px;background:var(--mut)}

@@ -176,7 +176,7 @@ dialog.dsw.nob{width:min(640px,calc(100% - 24px));height:fit-content}.dsw.nob .d
 @keyframes bsa{50%{background:var(--line);box-shadow:7px 0 0 var(--acc)}}
 /* телефон: подпись «Субагент» уже на экране компьютера — место отдаём имени модели */
 @media(max-width:719px){.bsa .bsn{display:none}}
-/* облачко не выходит за панель (подгоняет fitBubble ниже): лишние строки уезжают вверх, а если видно больше одной — верхняя
+/* облачко растёт вниз, за панель; только выше полуэкрана (подгоняет fitBubble ниже) лишние строки уезжают вверх, а если видно больше одной — верхняя
    тает (лесенкой, по-пиксельному); совсем тесно — на время реплики остаётся она. «Современная» — в theme-modern.css */
 .bsx{display:block}.bmeta{display:contents}
 .rbub .clip{overflow:hidden}
@@ -614,10 +614,11 @@ $('#rbubf')?.before(bsa);
 const bmeta = document.createElement('span');
 bmeta.className = 'bmeta';
 if (bsa.parentNode) { bsa.before(bmeta); bmeta.append(bsa, $('#rbubf')); }
-/* облачко компьютера — только в границах верхней панели: не наезжает ни на кнопки, ни на то, что под панелью (вкладки,
-   панель проводника). Не влезает — реплика ниже и основной текст сжимаются до строки: лишнее плавно уезжает вверх, видна
-   свежая, только что напечатанная часть; если и так тесно — на время реплики остаётся только она (она новее; кончится —
-   основной текст вернётся). Текст в облачко пишет index.html, а мы подгоняем по изменениям — до отрисовки кадра */
+/* облачко компьютера растёт вниз, за верхнюю панель, — реплика, шаг и время видны целиком. Оно поверх чата, но под вкладками
+   «Терминал» и «Файлы», журналом и историей (слои — в index.html, у #petbar). Только если текст выше половины экрана,
+   реплика ниже и основной текст сжимаются: лишнее плавно уезжает вверх, видна свежая, только что напечатанная часть; если
+   и так тесно — на время реплики остаётся только она (она новее; кончится — основной текст вернётся). Текст в облачко
+   пишет index.html, а мы подгоняем по изменениям — до отрисовки кадра */
 (function fitBubble() {
   const bar = $('#petbar'), bub = $('#rbub'), bm = bub?.querySelector('.bm'), bs = $('#rbubs'), bsx = bs?.querySelector('.bsx'), meta = bub?.querySelector('.bmeta');
   if (!bar || !bm || !bs || !bsx || !meta) return;
@@ -626,12 +627,12 @@ if (bsa.parentNode) { bsa.before(bmeta); bmeta.append(bsa, $('#rbubf')); }
   const fit = () => {
     if (bub.hidden) { sig = ''; return; }
     const s = [bm.textContent.length, bsx.textContent.length, bs.hidden, bub.className, bub.dataset.k, meta.textContent.length,
-      [...meta.children].map(e => +e.hidden).join(''), bar.clientWidth, bar.clientHeight].join();
+      [...meta.children].map(e => +e.hidden).join(''), bar.clientWidth, bar.clientHeight, innerHeight].join();
     if (s === sig) return; sig = s;
     const els = [bm, bsx], y0 = els.map(e => e.scrollTop), free = e => { e.style.maxHeight = ''; e.classList.remove('clip', 'fade'); };
     els.forEach(free); bm.classList.remove('cut');
-    /* место — высота панели без отступа облачка сверху и такого же снизу */
-    const room = bar.clientHeight - 2 * (parseFloat(getComputedStyle(bub).top) || 0), over = () => bub.offsetHeight > room + 0.5;
+    /* место — половина окна (но не меньше высоты панели без отступов облачка) */
+    const room = Math.max(bar.clientHeight - 2 * (parseFloat(getComputedStyle(bub).top) || 0), innerHeight * 0.5), over = () => bub.offsetHeight > room + 0.5;
     /* по целым строкам, пока не влезет (или не останется одна) */
     const trim = e => {
       if (!over()) return;
@@ -652,6 +653,7 @@ if (bsa.parentNode) { bsa.before(bmeta); bmeta.append(bsa, $('#rbubf')); }
   };
   new MutationObserver(fit).observe(bub, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'class', 'data-r', 'data-k'] });
   new ResizeObserver(fit).observe(bar);
+  addEventListener('resize', fit);
   document.fonts?.ready.then(() => { sig = ''; fit(); });
   fit();
 })();
