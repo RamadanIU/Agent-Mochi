@@ -69,6 +69,20 @@ function sysStats() {
   const r3 = v => Math.round(Math.min(1, Math.max(0, v)) * 1000) / 1000;
   return { cpu: r3(cpu), mem: r3(mem), temp: temp == null ? null : Math.round(temp) };
 }
+/* для приветствия в новом чате (server/public/welcome.js): место на диске и память в байтах, ядра, сколько сервер работает, ОС.
+   Диск — корневой раздел, как его видит df: всего — blocks, свободно — то, что доступно обычному пользователю (bavail) */
+async function welcomeInfo(u) {
+  const s = sysStats(), I = await agentInfo().catch(() => ({}));
+  let mem = { total: os.totalmem(), free: os.freemem() };
+  try {
+    const m = fs.readFileSync('/proc/meminfo', 'utf8'), tot = +m.match(/MemTotal:\s+(\d+)/)[1], av = +m.match(/MemAvailable:\s+(\d+)/)[1];
+    if (tot > 0) mem = { total: tot * 1024, free: av * 1024 };
+  } catch {}
+  let disk = null;
+  try { const f = await fsp.statfs('/'); if (f.blocks > 0) disk = { total: f.blocks * f.bsize, free: f.bavail * f.bsize }; } catch {}
+  return { name: u.name, os: I.os || os.type(), cpus: os.cpus().length, cpu: s.cpu, temp: s.temp, mem, disk,
+    uptime: Math.round(os.uptime()), docker: (I.tools || []).includes('docker') };
+}
 
 /* ---------- мелочи ---------- */
 class HttpErr extends Error { constructor(status, msg, extra) { super(msg); this.status = status; Object.assign(this, extra); } }
@@ -125,7 +139,7 @@ const convId = c => typeof c === 'string' && /^[0-9a-f]{12}$/.test(c) ? c : unde
 let page = null;
 function loadPage() {
   const src = fs.readFileSync(path.join(CFG.web, 'index.html'), 'utf8')
-    .replace(/<\/body>(?![\s\S]*<\/body>)/, '<script src="srv/client.js"></script>\n<script src="srv/insight.js"></script>\n<script src="srv/voice.js"></script>\n</body>');
+    .replace(/<\/body>(?![\s\S]*<\/body>)/, '<script src="srv/client.js"></script>\n<script src="srv/insight.js"></script>\n<script src="srv/voice.js"></script>\n<script src="srv/welcome.js"></script>\n</body>');
   const hashes = [...src.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => `'sha256-${crypto.createHash('sha256').update(m[1]).digest('base64')}'`);
   const csp = ["default-src 'self'", `script-src 'self' ${hashes.join(' ')}`, "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:", "font-src 'self' data:",
     "connect-src 'self'", "media-src 'self' data: blob:", "frame-src 'self'", "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'"].join('; ');
@@ -138,6 +152,7 @@ const STATIC = {
   '/srv/client.js': [path.join('server', 'public', 'client.js'), 'text/javascript; charset=utf-8'],
   '/srv/insight.js': [path.join('server', 'public', 'insight.js'), 'text/javascript; charset=utf-8'],
   '/srv/voice.js': [path.join('server', 'public', 'voice.js'), 'text/javascript; charset=utf-8'],
+  '/srv/welcome.js': [path.join('server', 'public', 'welcome.js'), 'text/javascript; charset=utf-8'],
   '/srv/stt-worklet.js': [path.join('server', 'public', 'stt-worklet.js'), 'text/javascript; charset=utf-8'],
   '/theme-modern.css': [path.join('server', 'public', 'theme-modern.css'), 'text/css; charset=utf-8'],
   '/pet-modern.js': [path.join('server', 'public', 'pet-modern.js'), 'text/javascript; charset=utf-8'],
@@ -846,6 +861,7 @@ async function api(req, res, url) {
     }
     case '/api/stream': return stream(req, res, u, url);
     case '/api/sys': if (M === 'GET') return json(res, 200, sysStats()); break;
+    case '/api/welcome': if (M === 'GET') return json(res, 200, await welcomeInfo(u)); break;
     case '/api/settings':
       if (M === 'GET') return json(res, 200, pubSettings(chat));
       if (M === 'PUT') { putSettings(chat, await jbody(req)); return json(res, 200, pubSettings(chat)); }

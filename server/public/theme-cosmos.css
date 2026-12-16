@@ -174,6 +174,10 @@
 :root[data-theme=modern][data-cosmos] :is(.rbub,.more,.q,#tobot,.fc,.chip,.grp,#dlg .fold,.note,.prev,.snote .cmpt,.wa-kw,.m.e,.xmw){-webkit-backdrop-filter:var(--cz-blur-s);backdrop-filter:var(--cz-blur-s)}
 :root[data-theme=modern][data-cosmos] :is(.rbub,.more,.q,#tobot,.fc,.chip){box-shadow:var(--cz-edge),var(--sh-m)}
 :root[data-theme=modern][data-cosmos] :is(.grp,#dlg .fold,.xmw){box-shadow:var(--cz-edge)}
+:root[data-theme=modern][data-cosmos] .pcw-hero{background:var(--card);box-shadow:var(--cz-edge),var(--sh-m);-webkit-backdrop-filter:var(--cz-blur);backdrop-filter:var(--cz-blur)}
+:root[data-theme=modern][data-cosmos] .pcw-st .pcw-bar s{background:linear-gradient(90deg,var(--cz-g1),var(--cz-g3));box-shadow:0 0 8px var(--cz-glow)}
+:root[data-theme=modern][data-cosmos] .pcw-st.warn .bar s{background:var(--warn)}:root[data-theme=modern][data-cosmos] .pcw-st.crit .bar s{background:var(--err)}
+:root[data-theme=modern][data-cosmos] :is(.pcw-city,.pcw-mix:hover,.pcw-mix:focus-visible){box-shadow:var(--cz-edge)}
 :root[data-theme=modern][data-cosmos] .rbub::before{background:var(--card);-webkit-backdrop-filter:var(--cz-blur-s);backdrop-filter:var(--cz-blur-s)}
 /* всплывающие сообщения внизу — тоже стекло (у «Современной» они сплошные, цвета текста) */
 :root[data-theme=modern][data-cosmos] :is(.rtoast,.snack,.fx-toast){background:var(--cz-pane);color:var(--fg);box-shadow:var(--cz-edge),var(--sh-l);-webkit-backdrop-filter:var(--cz-blur);backdrop-filter:var(--cz-blur)}

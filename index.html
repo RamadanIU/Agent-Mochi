@@ -649,7 +649,6 @@ body{background:var(--bg) conic-gradient(var(--chk) 25%,transparent 0 50%,var(--
 animation:inF .45s var(--ez) backwards;transition:transform .2s var(--ez),background-color .2s,color .2s}
 .q:nth-child(1){animation-delay:.3s}.q:nth-child(2){animation-delay:.36s}.q:nth-child(3){animation-delay:.42s}.q:nth-child(4){animation-delay:.48s}
 .q::before,.q:hover::before,.q:focus-visible::before{width:20px;height:20px;opacity:1;clip-path:none;background:var(--acc);-webkit-mask:var(--ico) center/contain no-repeat;mask:var(--ico) center/contain no-repeat;animation:none;transition:transform .35s var(--ezb)}
-.q[data-q="0"]{--ico:var(--j-chip)}.q[data-q="1"]{--ico:var(--j-calc)}.q[data-q="2"]{--ico:var(--j-floppy)}.q[data-q="3"]{--ico:var(--j-globe)}
 .q::after{content:"";flex:none;margin-left:auto;width:6px;height:10px;background:var(--acc);clip-path:polygon(0 0,100% 50%,0 100%);opacity:0;transform:translateX(-6px);transition:opacity .2s,transform .3s var(--ez)}
 .q:hover,.q:focus-visible{background:var(--card);color:var(--acc)}
 .q:hover::after,.q:focus-visible::after{opacity:1;transform:none}
@@ -4728,17 +4727,10 @@ function foldPrev(anim){for(const m of openF)anim?fold(m,true,true):fq.push(m);o
 function foldUser(m,anim){if(anim)m._ft=setTimeout(()=>fold(m,true,true),650);else fq.push(m)}
 function foldFlush(){const l=fq.splice(0),hs=l.map(m=>m.isConnected?m._b.scrollHeight:0);l.forEach((m,k)=>fold(m,true,false,hs[k]))}
 $('#msgs').addEventListener('click',e=>{const fb=e.target.closest('.mfold');if(!fb)return;const m=fb.closest('.m');fold(m,!m.classList.contains('fd'),true)});
-/* приветствие — как титульный экран старой игры */
-const QUICK=[['Версия ядра и память','Какая версия ядра Linux и сколько свободной памяти?'],['Посчитай 2 в степени 100','Посчитай в Linux 2 в степени 100'],['Файл с сегодняшней датой','Создай файл date.txt с сегодняшней датой и пришли его мне'],['Что нового в мире?','Какие главные новости сегодня?']];
-function welcome(cleared){const box=$('#msgs'),d=document.createElement('div');d.className='empty';if(cleared)d.dataset.cleared=1;
-  const nokey=!cleared&&!cfg.key&&cfg.base===DEF.base;
-  d.innerHTML='<div class="wtitle" aria-label="Personal Computer">PERSONAL<br>COMPUTER</div><p class="ws">'+(cleared?'Чат чистый! О чём поболтаем?':'Спроси что-нибудь — я сам сбегаю в Linux и запущу команды!')+'</p>'
-   +(nokey?'<p class="wk">Сначала подключи модель: нужен ключ API.</p><button class="pbtn" data-act="key"><i class="pi"></i><span>Подключить модель</span></button>'
-     :'<div class="qs">'+QUICK.map((x,k)=>'<button class="q" data-q="'+k+'">'+x[0]+'</button>').join('')+'</div>')
-   +'<p class="wh">Enter — отправить, Shift+Enter — новая строка. Файлы можно просто перетащить сюда.</p>';
-  box.append(d)}
+/* приветствие нового чата (дата, сервер, вопросы) рисует srv/welcome.js — window.personalComputerWelcome(d); здесь — только место под него */
+function welcome(cleared){const d=document.createElement('div');d.className='empty';if(cleared)d.dataset.cleared=1;
+  d._nokey=!cleared&&!cfg.key&&cfg.base===DEF.base;$('#msgs').append(d);window.personalComputerWelcome&&personalComputerWelcome(d)}
 $('#msgs').addEventListener('click',async e=>{
-  const qb=e.target.closest('[data-q]');if(qb){const it=QUICK[+qb.dataset.q];if(it&&!ctl&&!upBusy){$('#inp').value=it[1];submit()}return}
   const ab=e.target.closest('[data-act]');if(ab){const a=ab.dataset.act;
     openSet(a==='key'||a==='set'?'ai':'');return}
   const b=e.target.closest('.cp');if(!b)return;
