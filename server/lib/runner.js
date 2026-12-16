@@ -75,13 +75,75 @@ function agentEnv(home) {
   };
 }
 
-export function execCommand({ cmd, cwd, timeout }, done) {
+/* полный вывод длинной команды — в файл: модели уходит начало и конец, а целиком она прочтёт его оттуда (read_file, grep).
+   Папка — out (рабочая папка пользователя/.pc/out, её называет сервер); файлов там — не больше OUT_FILES и не старше
+   OUT_DAYS дней, каждый — не больше OUT_MAX байт */
+const OUT_MAX = 64 * 2 ** 20, OUT_FILES = 40, OUT_DAYS = 7, CLEAN_MAX = 16 * 2 ** 20, CUT = KEEP_HEAD + KEEP_TAIL + 200;
+export function pruneOut(dir, keep = OUT_FILES) {
+  let list = [];
+  try {
+    list = fs.readdirSync(dir).filter(n => /^(cmd|mcp)-[\w.-]+\.(log|txt)$/.test(n))
+      .map(n => { const p = path.join(dir, n); try { const st = fs.lstatSync(p); return st.isFile() ? { p, t: st.mtimeMs } : null; } catch { return null; } }).filter(Boolean);
+  } catch { return; }
+  list.sort((a, b) => b.t - a.t);
+  const old = Date.now() - OUT_DAYS * 864e5;
+  list.forEach((x, i) => { if (i >= keep || x.t < old) try { fs.unlinkSync(x.p); } catch {} });
+}
+/* новый файл для вывода: { f, fd } или null (тогда просто без файла). Папки, которые пришлось создать, — как рабочая
+   папка (setgid, rwx владельцу и группе): файлы туда кладут и исполнитель (команды), и сервер (ответы MCP).
+   Папка принадлежит агенту, поэтому ей не доверяем (как в files.js): симлинком её могли увести за пределы рабочей папки
+   root — тогда не создаём, не чистим и не пишем ничего; файл — только новый (O_EXCL|O_NOFOLLOW), и где он оказался на
+   самом деле, проверяем по открытому дескриптору */
+const inRoot = (p, root) => p === root || p.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
+const realOf = p => { try { return fs.realpathSync(p); } catch { return null; } };
+const fdReal = fd => { try { return fs.readlinkSync('/proc/self/fd/' + fd); } catch { return null; } };
+export function outFile(dir, kind = 'cmd', ext = 'log', root = CFG.work) {
+  if (typeof dir !== 'string' || !path.isAbsolute(dir) || dir.includes('\0')) return null;
+  try {
+    const R = realOf(root);
+    if (!R) return null;
+    /* то, что уже есть на пути, — внутри root (сюда же попадёт и симлинк: realpath его раскроет) */
+    let a = dir;
+    for (;;) { try { fs.lstatSync(a); break; } catch { if (a === path.dirname(a)) return null; a = path.dirname(a); } }
+    const ra = realOf(a);
+    if (!ra || !inRoot(ra, R)) return null;
+    const first = fs.mkdirSync(dir, { recursive: true, mode: 0o2770 });
+    if (first) for (let d = dir; ; d = path.dirname(d)) { try { fs.chmodSync(d, 0o2770); } catch {} if (d === first || d === path.dirname(d)) break; }
+    const real = realOf(dir);
+    if (!real || !inRoot(real, R)) return null;
+    pruneOut(real, OUT_FILES - 1);
+    const name = kind + '-' + new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19) + '-' + crypto.randomBytes(3).toString('hex') + '.' + ext;
+    const fd = fs.openSync(path.join(real, name), fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o660);
+    const at = fdReal(fd);
+    if (at && !inRoot(at, R)) { try { fs.closeSync(fd); } catch {} try { fs.unlinkSync(at); } catch {} return null; }
+    return { f: path.join(dir, name), fd };
+  } catch { return null; }
+}
+
+/* текст целиком → файл в dir: путь или null */
+export function saveOut(dir, text, kind = 'mcp', ext = 'txt', root = CFG.work) {
+  const o = outFile(dir, kind, ext, root);
+  if (!o) return null;
+  try { fs.writeSync(o.fd, String(text).slice(0, OUT_MAX)); return o.f; }
+  catch { try { fs.unlinkSync(o.f); } catch {} return null; }
+  finally { try { fs.closeSync(o.fd); } catch {} }
+}
+
+export function execCommand({ cmd, cwd, timeout, out: outDir, root = CFG.work }, done) {
   const home = os.homedir();
   let dir = cwd && fs.existsSync(cwd) ? cwd : home;
   const sec = Math.min(Math.max(+timeout || 120, 1), 3600);
   const cwdf = path.join(os.tmpdir(), '.personalcomputer-cwd-' + crypto.randomBytes(6).toString('hex'));
   const env = { ...agentEnv(home), PERSONALCOMPUTER_CMD: String(cmd), PERSONALCOMPUTER_CWDF: cwdf };
   let head = '', tail = '', total = 0, timedOut = false, killed = false, finished = false, killT;
+  /* файл с полным выводом — как только вывод перерос то, что уйдёт модели (до этого всё лежит в head) */
+  let full = null, tried = false, fsz = 0, over = false;
+  const put = d => {
+    if (!full || over) return;
+    const b = typeof d === 'string' ? Buffer.from(d) : d;
+    if (fsz + b.length > OUT_MAX) { over = true; return; }
+    try { fs.writeSync(full.fd, b); fsz += b.length; } catch { over = true; }
+  };
   const t0 = Date.now();
   let ch;
   try {
@@ -95,7 +157,9 @@ export function execCommand({ cmd, cwd, timeout }, done) {
   const onData = b => {
     const s = b.toString('utf8'); total += s.length;
     scr?.out(dec.write(b));
+    if (full) put(b);
     if (head.length < MEM) head += s; else { tail += s; if (tail.length > MEM) tail = tail.slice(-MEM / 2); }
+    if (!tried && outDir && total > CUT && head.length < MEM) { tried = true; full = outFile(outDir, 'cmd', 'log', root); put(head); }
   };
   ch.stdout.on('data', onData); ch.stderr.on('data', onData);
   const group = sig => { try { process.kill(-ch.pid, sig); } catch { try { ch.kill(sig); } catch {} } };
@@ -114,10 +178,18 @@ export function execCommand({ cmd, cwd, timeout }, done) {
     let newCwd = dir;
     try { const p = fs.readFileSync(cwdf, 'utf8').trim(); if (p && fs.existsSync(p)) newCwd = p; } catch {}
     try { fs.unlinkSync(cwdf); } catch {}
-    let out = cleanOut(head + tail).replace(/\s+$/, '');
-    if (out.length > KEEP_HEAD + KEEP_TAIL + 200)
-      out = out.slice(0, KEEP_HEAD) + `\n…(пропущено ${out.length - KEEP_HEAD - KEEP_TAIL} символов)…\n` + out.slice(-KEEP_TAIL);
-    const res = { out, code: code ?? (signal ? 128 + (os.constants.signals[signal] || 0) : -1), signal, cwd: newCwd, timedOut, killed, ms: Date.now() - t0, bytes: total };
+    let out = cleanOut(head + tail).replace(/\s+$/, ''), file = null;
+    if (full) {
+      try { if (over) fs.writeSync(full.fd, '\n…[вывод длиннее ' + OUT_MAX / 2 ** 20 + ' МБ — дальше не сохранён]\n'); fs.closeSync(full.fd); } catch {}
+      /* без цветов и перерисовок прогресс-баров — как то, что видит модель; после чистки вывод влез целиком — файл не нужен */
+      try {
+        if (out.length <= CUT) fs.unlinkSync(full.f);
+        else { if (fsz <= CLEAN_MAX) fs.writeFileSync(full.f, cleanOut(fs.readFileSync(full.f, 'utf8'))); file = full.f; }
+      } catch { file = null; }
+    }
+    if (out.length > CUT)
+      out = out.slice(0, KEEP_HEAD) + `\n…(пропущено ${out.length - KEEP_HEAD - KEEP_TAIL} символов${file ? '; весь вывод — в файле ' + file + ': read_file с offset или grep' : ''})…\n` + out.slice(-KEEP_TAIL);
+    const res = { out, code: code ?? (signal ? 128 + (os.constants.signals[signal] || 0) : -1), signal, cwd: newCwd, timedOut, killed, ms: Date.now() - t0, bytes: total, ...(file ? { file } : {}) };
     scr?.end(res);
     done(res);
   };

@@ -13,6 +13,7 @@ import { CFG } from './config.js';
 import { ensureDir, flushAll, seal } from './store.js';
 import * as A from './auth.js';
 import { getChat, resumeAll, DEF_SETTINGS, MAX_STEPS, MAX_PAUSE, toolCatalog, setTools, hooks, noteCtx } from './agent.js';
+import * as CP from './compact.js';
 import * as SA from './subagent.js';
 import { apiFetch, cfBlock, cfMessage } from './net.js';
 import * as QW from './qwen.js';
@@ -230,11 +231,29 @@ const pubSettings = c => {
     krLogin: krAuth ? { how: krAuth.how || '', email: krAuth.email || '' } : null,
     agLogin: agAuth ? { how: agAuth.how || '', email: agAuth.email || '' } : null,
     zcLogin: zcAuth ? { how: zcAuth.how || '', email: zcAuth.email || '', site: zcAuth.site || '' } : null,
-    ...pausePub(provsOf(S)[normBase(S.base || DEF_SETTINGS.base)]), maxPause: MAX_PAUSE,
+    ...pausePub(provsOf(S)[normBase(S.base || DEF_SETTINGS.base)]), maxPause: MAX_PAUSE, cmp: CP.cmpOpts(S),
     provs: Object.entries(provsOf(S)).map(([base, p]) => ({ base, model: p.model || '', hasKey: !!p.key, ...(p.pause || p.pauseSec ? pausePub(p) : {}), ...(p.gm ? { gm: p.gm } : {}),
       /* запасные ключи — только id и последние 4 знака: сами ключи в браузер не уходят */
       ...(Array.isArray(p.keys2) && p.keys2.length ? { keys: p.keys2.map(k => ({ id: GM.kh(k), tail: k.slice(-4) })) } : {}) })) };
 };
+/* сжатие контекста (compact.js): auto — сжимать самому, at — порог в % окна модели, cap — потолок в токенах (0 — без потолка).
+   Что не прислали — остаётся как было; неверное — ошибка 400, и ничего не меняется */
+function cmpOf(cur, o) {
+  if (!o || typeof o !== 'object' || Array.isArray(o)) throw new HttpErr(400, 'Настройки сжатия контекста — объект { auto, at, cap }');
+  const n = { ...cur };
+  if (o.auto !== undefined) n.auto = !!o.auto;
+  if (o.at !== undefined) {
+    const v = Math.round(+o.at);
+    if (!(v >= CP.AT_MIN && v <= CP.AT_MAX)) throw new HttpErr(400, 'Порог сжатия — от ' + CP.AT_MIN + ' до ' + CP.AT_MAX + '% окна модели');
+    n.at = v;
+  }
+  if (o.cap !== undefined) {
+    const v = o.cap === null || o.cap === '' || o.cap === false ? 0 : Math.round(+o.cap);
+    if (!(v === 0 || (v >= CP.CAP_MIN && v <= CP.CAP_MAX))) throw new HttpErr(400, 'Потолок контекста — от ' + CP.CAP_MIN.toLocaleString('ru-RU') + ' до ' + CP.CAP_MAX.toLocaleString('ru-RU') + ' токенов (0 — без потолка)');
+    n.cap = v;
+  }
+  return n;
+}
 /* API-ключ OpenCode: не ключ — понятная ошибка 400 */
 const ocParse = k => { try { return OC.parseKey(k); } catch (e) { throw new HttpErr(400, e.human || e.message); } };
 /* API-ключ TokenRouter (sk-…, «Bearer …», TOKENROUTER_API_KEY=…): не ключ — понятная ошибка 400 */
@@ -256,6 +275,7 @@ function putSettings(c, b) {
     return c.set.save();
   }
   if (steps !== undefined && !(steps >= 1 && steps <= MAX_STEPS)) throw new HttpErr(400, 'Лимит шагов — от 1 до ' + MAX_STEPS);
+  const cmp = b.cmp === undefined ? undefined : cmpOf(CP.cmpOpts(c.settings()), b.cmp);
   const pSec = b.pauseSec === undefined || b.pauseSec === null || b.pauseSec === '' ? undefined : pauseNum(b.pauseSec);
   if (pSec === null) throw new HttpErr(400, 'Пауза между шагами — от 0.1 до ' + MAX_PAUSE + ' секунд');
   if (b.base !== undefined) {
@@ -283,6 +303,7 @@ function putSettings(c, b) {
   /* уровень размышления (Coarena): '' — как решит модель */
   if (b.effort !== undefined) { const e = String(b.effort || ''); if (e && !CO.EFFORTS.includes(e) && !KR.EFFORTS.includes(e) && !AG.EFFORTS.includes(e) && !OC.EFFORTS.includes(e) && !DSA.EFFORTS.includes(e) && !NV.EFFORTS.includes(e) && !GM.EFFORTS.includes(e) && !TR.EFFORTS.includes(e)) throw new HttpErr(400, 'Неизвестный уровень размышления'); s.effort = e; }
   if (steps !== undefined) s.maxSteps = steps;
+  if (cmp) { s.cmp = cmp; c.cmpStuck = 0; }
   /* субагент по умолчанию: '' — как у главного агента (провайдер и модель), лимит шагов — от 1 до MAX_SUB_STEPS */
   if (b.subProvider !== undefined) {
     const sp = normBase(b.subProvider);
@@ -910,6 +931,15 @@ async function api(req, res, url) {
     /* размер окна модели, который задал пользователь (0 — снова брать у провайдера) */
     case '/api/chat/window': if (M === 'POST') { try { return json(res, 200, { win: chat.setWindow((await jbody(req)).n) }); } catch (e) { throw new HttpErr(e.status || 400, e.message); } } break;
     case '/api/chat/clear': if (M === 'POST') return json(res, 200, { ok: true, c: await chat.fresh() }); break;
+    /* «Сжать» (сводка → «Контекст»): свободен — сжимает сейчас, работает — перед следующим шагом. Пересказ бывает долгим:
+       дольше 20 с не ждём (прокси вроде Cloudflare обрывают долгие ответы) — итог придёт событиями (run, ctx, заметка в чате) */
+    case '/api/chat/compact': {
+      if (M !== 'POST') break;
+      const p = chat.compactCmd(convId((await jbody(req)).c)).then(r => r, e => ({ err: e }));
+      const r = await Promise.race([p, new Promise(ok => setTimeout(() => ok({ pending: true }), 20000).unref())]);
+      if (r.err) throw new HttpErr(r.err.status || 400, r.err.message, r.err.busy ? { busy: true } : undefined);
+      return json(res, 200, { ok: true, ...r });
+    }
     /* история чатов: список (с поиском), новый чат */
     case '/api/chats':
       if (M === 'GET') return json(res, 200, { list: chat.listConvs(url.searchParams.get('q')), cur: chat.idx.v.cur, ...chat.runState() });

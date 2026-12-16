@@ -269,6 +269,9 @@ export async function runSubagent(chat, a, sig, { friendly = e => e.message, pro
     doc: { v: { hist, log, th: [], seq: 0, cwd: chat.doc.v.cwd || null, act: [...(chat.doc.v.act || [])], sess: chat.doc.v.sess, ctx: 0 }, save() {}, flush() {}, drop() {} },
     partial: '', noVis: 0, gen: 0, turn: 1, phKey: null, chk: null, stepCtl: null, ctl: null, noTools: false,
     seen: new Map(),
+    /* сжатие контекста (compact.js) — своё: архив в памяти (search_history ищет только в нём), поручение — дословно
+       в каждой сводке, кнопка «Сжать» главного чата субагента не касается */
+    arcMem: [], cmpPin: task, cmpStuck: 0, wantCmp: false, cmpNow: null,
     /* настройки: провайдер, модель и подсказка субагента; ключ — живой (Kiro и Antigravity обновляют его по ходу) */
     settings() {
       const P = chat.settings();

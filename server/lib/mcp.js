@@ -1,7 +1,9 @@
 /* MCP-клиент: Streamable HTTP и stdio — для всех MCP-серверов пользователя, в том числе предустановленного
    поиска в интернете (Parallel Search, см. PRESETS в ext.js).
    stdio-сервер запускает исполнитель от имени personalcomputer-agent — у процесса нет доступа к данным сервера. */
+import path from 'node:path';
 import { spawnProc } from './runner-client.js';
+import { saveOut } from './runner.js';
 import { apiFetch, cfBlock, cfMessage } from './net.js';
 
 const PROTO = '2025-06-18';
@@ -106,6 +108,8 @@ export class McpClient {
   constructor(spec) {
     this.t = spec.type === 'stdio' ? new StdioT(spec) : new HttpT(spec.url, spec.headers);
     this.tools = null; this.info = null; this.pending = null; this.used = Date.now(); this.stdio = spec.type === 'stdio';
+    /* длинный ответ инструмента целиком — сюда (рабочая папка пользователя/.pc/out), модели — начало и конец */
+    this.out = typeof spec.cwd === 'string' && spec.cwd ? path.join(spec.cwd, '.pc', 'out') : null;
     this.t.onDead = this.t.onChanged = () => { this.tools = null; };
   }
   connect(ms = 30000) {
@@ -138,7 +142,7 @@ export class McpClient {
     try {
       const res = await this.t.rpc('tools/call', { name, arguments: args }, sig);
       this.used = Date.now();
-      return fmtResult(res);
+      return fmtResult(res, 14000, this.out ? t => saveOut(this.out, t) : null);
     } catch (e) {
       if (retry && e.session) { this.t.reset(); this.tools = null; return this.call(name, args, signal, ms, 0); }
       if (to.aborted && !signal?.aborted) throw new Error('инструмент не ответил за ' + Math.round(ms / 1000) + ' с');
@@ -148,10 +152,16 @@ export class McpClient {
   close() { this.t.close(); this.tools = null; this.pending = null; }
 }
 
-export function fmtResult(res, max = 14000) {
+/* ответ инструмента → текст для модели. Длиннее max — начало и конец; save(текст) → путь файла, куда лёг весь ответ
+   (модель дочитает его read_file или grep), или null */
+export function fmtResult(res, max = 14000, save = null) {
   let out = (res?.content || []).map(c => c.type === 'text' ? c.text : c.type === 'resource' && c.resource?.text ? c.resource.text : '[' + c.type + ']').join('\n').trim()
     || (res?.structuredContent ? JSON.stringify(res.structuredContent) : '(пусто)');
-  if (out.length > max) out = out.slice(0, max) + '\n…(усечено)';
+  if (out.length > max) {
+    let f = null; try { f = save ? save(out) : null; } catch {}
+    const a = Math.floor(max * 0.75), b = max - a;
+    out = out.slice(0, a) + '\n…(пропущено ' + (out.length - a - b) + ' символов' + (f ? '; весь ответ — в файле ' + f + ': read_file с offset или grep' : '') + ')…\n' + out.slice(-b);
+  }
   return res?.isError ? 'Ошибка: ' + out : out;
 }
 

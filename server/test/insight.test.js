@@ -40,7 +40,11 @@ test('splitMsgs: твои сообщения, ответы и вызовы мо�
   assert.equal(r.top[0].k, 'res');
   assert.equal(r.top[0].label, 'read_file · server/lib/agent.js');
   /* пусто и без ответов модели */
-  assert.deepEqual(splitMsgs([]), { user: 0, ai: 0, res: 0, pend: 0, top: [] });
+  assert.deepEqual(splitMsgs([]), { user: 0, ai: 0, res: 0, sum: 0, pend: 0, top: [] });
+  /* сводка ранней части разговора (сжатие контекста) — своей строкой, а не «твоё сообщение» */
+  const sm = splitMsgs([{ role: 'user', content: 'x'.repeat(3500), _sum: 1 }, { role: 'user', content: 'дальше' }, { role: 'assistant', content: 'ок' }]);
+  assert.ok(sm.sum >= 900 && sm.user > 0 && sm.user < 20, JSON.stringify(sm));
+  assert.equal(sm.top[0].k, 'sum');
   const only = splitMsgs([{ role: 'user', content: 'привет' }]);
   assert.equal(only.user, 0);
   assert.ok(only.pend > 0, 'сообщение, на которое модель ещё не отвечала, — в ожидании');

@@ -297,6 +297,8 @@
 :root[data-theme=modern] .day::before,:root[data-theme=modern] .day::after{height:1px;background:var(--bd);opacity:1}
 :root[data-theme=modern] .day span{padding:0;background:none;box-shadow:none}
 :root[data-theme=modern] .snote{padding:7px 14px;border-radius:12px;background:var(--s2);color:var(--mut);font:400 12.5px/1.45 var(--sans);box-shadow:none}
+:root[data-theme=modern] .snote .cmpd summary{color:var(--fg);text-decoration:underline 1px;text-underline-offset:3px}
+:root[data-theme=modern] .snote .cmpt{border-radius:10px;background:var(--card);box-shadow:0 0 0 1px var(--bd);font:400 13px/1.5 var(--sans)}
 :root[data-theme=modern] .more{gap:8px;padding:7px 14px;border-radius:999px;background:var(--card);color:var(--fg);font:500 12.5px/1 var(--sans);box-shadow:0 0 0 1px var(--bd),var(--sh-s)}
 :root[data-theme=modern] .more:hover,:root[data-theme=modern] .more:focus-visible{background:var(--s2);color:var(--fg)}
 /* приветствие */
@@ -1019,7 +1021,7 @@
    Пиксельные стили окна — в insight.js на переменных темы; здесь — шрифты (--n-*), карточки с тонкой линией, сегментный переключатель
    вкладок, круглые отметки и гладкие значки. Серый фон окна и белые карточки поверх — как у списков настроек в системе */
 :root[data-theme=modern] .ins{--n-lbl:500 12px/1.35 var(--sans);--n-big:600 30px/1 var(--sans);--n-mid:600 24px/1.05 var(--sans);--n-num:500 14px/1.35 var(--sans);--n-txt:400 14px/1.45 var(--sans);--n-sm:400 12.5px/1.4 var(--sans);--n-up:none;--n-ls:0;
-  --c-sys:var(--p5);--c-fix:var(--p5);--c-tool:var(--p6);--c-user:var(--p1);--c-ai:var(--p2);--c-res:var(--p4);--c-pend:var(--hi);
+  --c-sys:var(--p5);--c-fix:var(--p5);--c-tool:var(--p6);--c-user:var(--p1);--c-ai:var(--p2);--c-res:var(--p4);--c-pend:var(--hi);--c-sum:color-mix(in srgb,var(--p1) 50%,var(--p2));
   --k-ok:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");
   --k-bad:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3.2' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E");
   --k-cv:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 5l7 7-7 7'/%3E%3C/svg%3E")}
@@ -1070,8 +1072,14 @@
 :root[data-theme=modern] .ins-wf input{padding:10px 12px;border-radius:10px;background:var(--field);box-shadow:inset 0 0 0 1px var(--bd);font:400 14px/1.3 var(--sans)}
 :root[data-theme=modern] .ins-wf input:focus{box-shadow:var(--ring)}
 :root[data-theme=modern] .ins-bt{padding:10px 16px;border-radius:10px;background:var(--acc);color:var(--onacc);font:600 13px/1.2 var(--sans);box-shadow:none}
-:root[data-theme=modern] .ins-bt.gh{background:var(--s2);color:var(--fg)}
+:root[data-theme=modern] .ins-bt.ins-gh{background:var(--s2);color:var(--fg)}
 :root[data-theme=modern] .ins-wm[data-s=err]{color:var(--err)}:root[data-theme=modern] .ins-wm[data-s=ok]{color:var(--ok)}
+:root[data-theme=modern] .k-sum{background:radial-gradient(color-mix(in srgb,var(--card) 55%,transparent) 1px,transparent 1.6px) 0 0/4px 4px,var(--c-sum)}
+:root[data-theme=modern] .ins-cf{gap:10px;border-top:1px solid var(--bd)}
+:root[data-theme=modern] .ins-cf label{font:500 12.5px/1.35 var(--sans)}
+:root[data-theme=modern] .ins-cf .ins-ck{font:400 14px/1.4 var(--sans)}
+:root[data-theme=modern] .ins-cf input:not([type=checkbox]){padding:10px 12px;border-radius:10px;background:var(--field);box-shadow:inset 0 0 0 1px var(--bd);font:400 14px/1.3 var(--sans)}
+:root[data-theme=modern] .ins-cf input:not([type=checkbox]):focus{box-shadow:var(--ring)}
 :root[data-theme=modern] .ins-tk{margin-bottom:12px;overflow:hidden}
 :root[data-theme=modern] .ins-th{padding:13px 14px 12px}
 :root[data-theme=modern] .ins-th:focus-visible{box-shadow:inset 0 0 0 2px var(--hi)}

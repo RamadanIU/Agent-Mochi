@@ -27,7 +27,8 @@ export async function fakeModel(script) {
     }
     calls.push({ body, auth: req.headers.authorization });
     const step = typeof script === 'function' ? await script(body, calls.length - 1) : script[calls.length - 1] || { text: 'конец' };
-    if (step.status) { res.writeHead(step.status); return res.end('{"error":"x"}'); }
+    /* ошибка провайдера: status и (если задано) своё тело ответа */
+    if (step.status) { res.writeHead(step.status, { 'content-type': 'application/json' }); return res.end(step.body ?? '{"error":"x"}'); }
     if (step.delay) await sleep(step.delay);
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     const ev = d => res.write('data: ' + JSON.stringify({ choices: [{ delta: d }] }) + '\n\n');
