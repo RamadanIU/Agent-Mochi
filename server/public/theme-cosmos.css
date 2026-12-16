@@ -1,102 +1,128 @@
 /* Personal Computer · тема «Космос» (пятая): «Современная» под мутным стеклом на фоне живого космоса.
-   Отдельный файл, подключается из index.html после theme-modern.css, отдаёт сервер (STATIC в server/lib/server.js).
+   Отдельный файл: его подключает theme-modern.css (@import), отдаёт сервер (STATIC в server/lib/server.js).
    Тема хранится как «Современная» с флагом: на <html> — data-theme="modern" и data-cosmos (ставит theme-cosmos.js),
    поэтому здесь только перекраска: каждое правило — с префиксом :root[data-theme=modern][data-cosmos] и перекрывает «Современную».
-   • фон — живой космос на видеокарте (theme-cosmos-sky.js, холст #cz-sky); без WebGL — четыре слоя CSS на всю страницу: две туманности, которые медленно плывут и перетекают одна в другую, звёздное поле
-     с мерцанием и радужный отлив; двигаются только transform и opacity (это считает видеокарта, страница не перерисовывается);
-   • панели, кнопки, значки, поле ввода, облачка, окна и меню — мутное стекло: полупрозрачный цвет, размытие того, что под ним,
-     и светлая кромка; у поля ввода в фокусе и у кнопки «Отправить» — переливающаяся радужная кромка;
+   • фон — живой космос на видеокарте (theme-cosmos-sky.js, холст #cz-sky). Без WebGL (и в первый миг, пока холст не готов) —
+     небо из CSS: в тёмном оформлении — почти чёрная глубина, Млечный Путь, две тусклые туманности и звёзды; в светлом —
+     перламутровые туманности, которые медленно плывут. Двигаются только transform и opacity — страница не перерисовывается;
+   • всё, что лежит на небе, — мутное стекло: панели, кнопки, значки, поле ввода, облачка, окна, меню, код, таблицы, терминал,
+     проводник, всплывашки. Полупрозрачный цвет, размытие того, что под ним (небо просвечивает, но мутно — текст читается),
+     и светлая кромка. Главные кнопки — цветное стекло с переливом; у поля ввода в фокусе по кромке бежит радуга;
+   • код и терминал — дымчатое тёмное стекло в обоих оформлениях: подсветка кода рассчитана на тёмный фон;
    • светлое и тёмное оформление — как у «Современной»: по системе или вручную (data-scheme);
    • «Уменьшить движение» в системе — фон и переливы замирают. */
 
 /* карточка темы в настройках — видна во всех темах; во всю ширину сетки, с живым отливом */
-.tg [data-t=cosmos]{--tb:linear-gradient(120deg,#1b1042,#43207a 38%,#123b66 70%,#1b1042) 0 0/260% 100%;--tc:#2a1a5a;--ti:#f3eeff;--ta:#b48bff;grid-column:1/-1;animation:czShift 14s linear infinite}
+.tg [data-t=cosmos]{--tb:linear-gradient(120deg,#070a18,#1d1848 36%,#0f2c4f 68%,#070a18) 0 0/260% 100%;--tc:#211b4d;--ti:#f1f0ff;--ta:#a99cff;grid-column:1/-1;animation:czShift 14s linear infinite}
 .tg [data-t=cosmos] i{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 7' shape-rendering='crispEdges'%3E%3Cpath fill='%23d7c4ff' d='M3 0h1v2H3zM3 5h1v2H3zM0 3h2v1H0zM5 3h2v1H5zM2 2h3v3H2z'/%3E%3C/svg%3E")}
-:root[data-theme=modern] .tg [data-t=cosmos]{text-shadow:0 0 12px rgba(190,150,255,.8)}
+:root[data-theme=modern] .tg [data-t=cosmos]{text-shadow:0 0 12px rgba(170,160,255,.8)}
 
-/* ===== переменные: светлое оформление ===== */
+/* ===== переменные: светлое оформление =====
+   Стекло прозрачнее, чем у «Современной», но мутное: размытие сильное, поэтому текст на нём читается */
 :root[data-theme=modern][data-cosmos]{color-scheme:light;
---bg:#efeafc;--card:rgba(255,255,255,.44);--s2:rgba(255,255,255,.52);--s3:rgba(255,255,255,.74);--line:rgba(70,50,160,.1);--field:rgba(255,255,255,.5);
---sb:rgba(255,255,255,.36);--gb:rgba(255,255,255,.4);--raise:rgba(255,255,255,.88);
---bd:rgba(90,70,190,.13);--bd2:rgba(90,70,190,.24);
---ink:#1b1638;--fg:#1b1638;--mut:#5f5a82;--acc:#22184c;--onacc:#fff;--hi:#6a4cff;
---tbg:rgba(20,15,46,.9);--tfg:#ece8ff;
+--bg:#efeafc;--card:rgba(255,255,255,.34);--s2:rgba(255,255,255,.4);--s3:rgba(255,255,255,.6);--line:rgba(70,50,160,.1);--field:rgba(255,255,255,.4);
+--sb:rgba(255,255,255,.27);--gb:rgba(255,255,255,.3);--raise:rgba(255,255,255,.66);
+--bd:rgba(90,70,190,.14);--bd2:rgba(90,70,190,.26);
+--ink:#1b1638;--fg:#1b1638;--mut:#55507a;--acc:#22184c;--onacc:#fff;--hi:#6a4cff;
+--tbg:rgba(22,17,50,.74);--tfg:#ece8ff;
 --sh-s:0 1px 3px rgba(60,40,140,.08);--sh-m:0 2px 6px rgba(60,40,140,.06),0 10px 30px rgba(60,40,140,.12);--sh-l:0 4px 12px rgba(60,40,140,.08),0 28px 70px rgba(60,40,140,.22);
 --ring:0 0 0 1px var(--hi),0 0 0 4px color-mix(in srgb,var(--hi) 22%,transparent);
---pa:rgba(255,255,255,.75);--pa2:rgba(240,236,255,.7);
+--pa:rgba(255,255,255,.62);--pa2:rgba(240,236,255,.56);
 /* стекло */
---cz-blur:blur(22px) saturate(180%);--cz-blur-s:blur(12px) saturate(160%);
---cz-edge:inset 0 1px 0 rgba(255,255,255,.85),inset 0 0 0 1px rgba(255,255,255,.5);
---cz-btn:rgba(255,255,255,.42);--cz-btn-h:rgba(255,255,255,.7);--cz-glow:rgba(120,80,255,.35);
---cz-user:linear-gradient(135deg,rgba(255,255,255,.72),rgba(228,214,255,.6));--cz-pane:rgba(250,247,255,.68);
-/* космос: перламутровая туманность на жемчужном небе */
+--cz-blur:blur(24px) saturate(185%);--cz-blur-s:blur(14px) saturate(170%);
+--cz-edge:inset 0 1px 0 rgba(255,255,255,.85),inset 0 0 0 1px rgba(255,255,255,.45);
+--cz-btn:rgba(255,255,255,.32);--cz-btn-h:rgba(255,255,255,.56);--cz-glow:rgba(120,80,255,.35);
+--cz-user:linear-gradient(135deg,rgba(255,255,255,.6),rgba(228,214,255,.46));--cz-pane:rgba(250,247,255,.56);
+/* цветное стекло: кнопки цвета акцента и перелив главных кнопок (на светлом небе — плотнее, чтобы белая надпись читалась) */
+--cz-acc:rgba(92,58,226,.84);--cz-acc-h:rgba(104,70,238,.9);
+--cz-g1:rgba(91,48,230,.84);--cz-g2:rgba(181,48,156,.8);--cz-g3:rgba(36,112,214,.8);
+/* дымчатое тёмное стекло: код и терминал */
+--cz-code:rgba(22,17,50,.76);--cz-term:rgba(20,16,44,.78);--cz-edge-d:inset 0 1px 0 rgba(255,255,255,.14),inset 0 0 0 1px rgba(255,255,255,.07);
+/* терминал (xterm в окне ttyd) прозрачный: стекло под ним рисует .crt — client.js берёт этот цвет фона */
+--tview:transparent;
+/* небо из CSS — четыре слоя (--cz-l1…--cz-l4) и их движение (--cz-a1, --cz-a2, --cz-a4).
+   Светлое: перламутровые туманности на жемчужном небе, звёзды — пять сеток разного шага, радужный отлив */
 --cz-sky:radial-gradient(120% 90% at 50% 0%,#f7f3ff,#ebe4fb 55%,#e2ecfb);
 --n1:rgba(255,150,214,.55);--n2:rgba(150,128,255,.5);--n3:rgba(108,206,255,.5);--n4:rgba(120,240,210,.38);--n5:rgba(255,196,140,.42);
---cz-star:rgba(255,255,255,.95);--cz-star2:rgba(150,120,255,.55);--cz-sheen:.28}
+--cz-star:rgba(255,255,255,.95);--cz-star2:rgba(150,120,255,.55);--cz-sheen:.28;
+--cz-l1:radial-gradient(30% 26% at 26% 30%,var(--n1),transparent 70%),radial-gradient(26% 22% at 74% 26%,var(--n2),transparent 70%),
+ radial-gradient(32% 28% at 66% 74%,var(--n3),transparent 70%),radial-gradient(22% 20% at 32% 72%,var(--n4),transparent 70%);
+--cz-l2:radial-gradient(28% 24% at 68% 42%,var(--n1),transparent 70%),radial-gradient(24% 22% at 30% 56%,var(--n3),transparent 70%),
+ radial-gradient(26% 22% at 52% 20%,var(--n5),transparent 70%),radial-gradient(28% 22% at 44% 82%,var(--n2),transparent 70%);
+--cz-l3:radial-gradient(1.3px 1.3px at 20px 30px,var(--cz-star),transparent 100%) 0 0/173px 173px,
+ radial-gradient(1px 1px at 90px 110px,var(--cz-star),transparent 100%) 0 0/131px 131px,
+ radial-gradient(1.6px 1.6px at 150px 60px,var(--cz-star2),transparent 100%) 0 0/239px 239px,
+ radial-gradient(1px 1px at 40px 190px,var(--cz-star2),transparent 100%) 0 0/211px 211px,
+ radial-gradient(2px 2px at 200px 220px,var(--cz-star),transparent 100%) 0 0/311px 311px;
+--cz-l4:linear-gradient(115deg,transparent 8%,var(--n1) 26%,transparent 42%,var(--n3) 58%,transparent 72%,var(--n5) 88%,transparent);
+--cz-a1:czDriftA 46s ease-in-out infinite alternate;--cz-a2:czDriftB 38s ease-in-out infinite alternate,czBreath 13s ease-in-out infinite alternate;
+--cz-a4:czSheen 17s ease-in-out infinite alternate;
+/* тёмное (подставляется в слои ниже, в блоках тёмного оформления): Млечный Путь наискосок с тёплым ядром, две тусклые туманности —
+   красная (водород) и голубая (пыль у яркой звезды), две россыпи звёзд разного цвета и яркости (рисунки SVG, без сетки) */
+--cz-d1:linear-gradient(145deg,transparent 28%,rgba(150,160,205,.05) 38%,rgba(230,205,170,.12) 47%,rgba(255,226,192,.16) 50%,rgba(230,205,170,.12) 53%,rgba(150,160,205,.05) 62%,transparent 72%),
+ radial-gradient(22% 14% at 52% 50%,rgba(255,214,170,.14),transparent 70%);
+--cz-d2:radial-gradient(10% 8% at 74% 30%,rgba(190,50,80,.16),transparent 70%),radial-gradient(7% 6% at 77% 33%,rgba(70,200,190,.06),transparent 70%),
+ radial-gradient(9% 7% at 24% 72%,rgba(70,120,255,.13),transparent 70%);
+--cz-d3:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='433' height='433'%3E%3Cg fill='%23dfe8ff'%3E%3Ccircle cx='104' cy='120' r='.5' opacity='.31'/%3E%3Ccircle cx='122' cy='377' r='.8' opacity='.94'/%3E%3Ccircle cx='110' cy='267' r='.5' opacity='.31'/%3E%3Ccircle cx='391' cy='272' r='.6' opacity='.32'/%3E%3Ccircle cx='332' cy='325' r='.5' opacity='.32'/%3E%3Ccircle cx='367' cy='60' r='.8' opacity='.96'/%3E%3Ccircle cx='283' cy='386' r='.6' opacity='.32'/%3E%3Ccircle cx='425' cy='312' r='.5' opacity='.67'/%3E%3Ccircle cx='24' cy='82' r='.5' opacity='.48'/%3E%3C/g%3E%3Cg fill='%23fff'%3E%3Ccircle cx='367' cy='37' r='.8' opacity='.32'/%3E%3Ccircle cx='278' cy='170' r='.5' opacity='.68'/%3E%3Ccircle cx='55' cy='317' r='.9' opacity='.30'/%3E%3Ccircle cx='349' cy='315' r='1.3' opacity='.31'/%3E%3Ccircle cx='336' cy='14' r='.5' opacity='.86'/%3E%3Ccircle cx='67' cy='200' r='.6' opacity='.60'/%3E%3Ccircle cx='121' cy='431' r='.5' opacity='.35'/%3E%3Ccircle cx='88' cy='235' r='.5' opacity='.64'/%3E%3Ccircle cx='65' cy='29' r='.8' opacity='.98'/%3E%3Ccircle cx='111' cy='159' r='.9' opacity='.44'/%3E%3Ccircle cx='422' cy='239' r='.8' opacity='.84'/%3E%3Ccircle cx='210' cy='415' r='.7' opacity='.91'/%3E%3Ccircle cx='263' cy='197' r='.5' opacity='.70'/%3E%3Ccircle cx='309' cy='318' r='.5' opacity='.50'/%3E%3Ccircle cx='398' cy='187' r='.5' opacity='.92'/%3E%3Ccircle cx='217' cy='178' r='.7' opacity='.62'/%3E%3Ccircle cx='270' cy='239' r='.5' opacity='.70'/%3E%3Ccircle cx='41' cy='425' r='1.0' opacity='.38'/%3E%3Ccircle cx='122' cy='429' r='.5' opacity='.55'/%3E%3Ccircle cx='25' cy='4' r='1.3' opacity='.57'/%3E%3Ccircle cx='181' cy='9' r='.5' opacity='.59'/%3E%3Ccircle cx='167' cy='295' r='.9' opacity='.71'/%3E%3Ccircle cx='432' cy='407' r='1.2' opacity='.50'/%3E%3Ccircle cx='344' cy='181' r='.9' opacity='.62'/%3E%3Ccircle cx='232' cy='362' r='.8' opacity='.52'/%3E%3Ccircle cx='352' cy='52' r='1.2' opacity='.81'/%3E%3Ccircle cx='205' cy='298' r='.7' opacity='.90'/%3E%3Ccircle cx='251' cy='63' r='.5' opacity='.33'/%3E%3Ccircle cx='275' cy='366' r='1.1' opacity='.88'/%3E%3Ccircle cx='153' cy='133' r='.9' opacity='.41'/%3E%3C/g%3E%3Cg fill='%23ffe4c4'%3E%3Ccircle cx='341' cy='117' r='.5' opacity='.45'/%3E%3Ccircle cx='223' cy='120' r='.5' opacity='.74'/%3E%3Ccircle cx='210' cy='162' r='.5' opacity='.43'/%3E%3Ccircle cx='140' cy='211' r='.7' opacity='.47'/%3E%3Ccircle cx='278' cy='118' r='1.3' opacity='.30'/%3E%3Ccircle cx='298' cy='409' r='.5' opacity='.40'/%3E%3C/g%3E%3Cg fill='%23ffd2a8'%3E%3Ccircle cx='54' cy='249' r='.5' opacity='.45'/%3E%3Ccircle cx='280' cy='165' r='.5' opacity='.47'/%3E%3Ccircle cx='353' cy='101' r='.9' opacity='.31'/%3E%3Ccircle cx='230' cy='381' r='.5' opacity='.52'/%3E%3Ccircle cx='413' cy='103' r='1.2' opacity='.60'/%3E%3Ccircle cx='289' cy='17' r='1.1' opacity='.98'/%3E%3C/g%3E%3Cg fill='%23cfe0ff'%3E%3Ccircle cx='59' cy='15' r='.7' opacity='.48'/%3E%3Ccircle cx='102' cy='226' r='.7' opacity='.53'/%3E%3Ccircle cx='30' cy='0' r='.5' opacity='.32'/%3E%3Ccircle cx='392' cy='330' r='.5' opacity='.34'/%3E%3Ccircle cx='215' cy='214' r='.7' opacity='.69'/%3E%3Ccircle cx='88' cy='118' r='.5' opacity='.33'/%3E%3Ccircle cx='277' cy='208' r='.5' opacity='.43'/%3E%3Ccircle cx='84' cy='9' r='.5' opacity='.67'/%3E%3Ccircle cx='222' cy='260' r='.9' opacity='.91'/%3E%3Ccircle cx='221' cy='410' r='.5' opacity='.38'/%3E%3Ccircle cx='387' cy='378' r='.5' opacity='.30'/%3E%3Ccircle cx='199' cy='324' r='.6' opacity='.40'/%3E%3Ccircle cx='428' cy='112' r='.5' opacity='.58'/%3E%3C/g%3E%3C/svg%3E") 0 0/433px 433px;
+--cz-d4:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='617' height='617'%3E%3Cg fill='%23cfe0ff'%3E%3Ccircle cx='153' cy='561' r='.7' opacity='.75'/%3E%3Ccircle cx='589' cy='368' r='1.2' opacity='.54'/%3E%3Ccircle cx='289' cy='546' r='1.0' opacity='.95'/%3E%3Ccircle cx='225' cy='221' r='.5' opacity='.67'/%3E%3Ccircle cx='37' cy='50' r='.5' opacity='.41'/%3E%3Ccircle cx='456' cy='578' r='.5' opacity='.78'/%3E%3Ccircle cx='10' cy='349' r='.7' opacity='.64'/%3E%3C/g%3E%3Cg fill='%23fff'%3E%3Ccircle cx='188' cy='521' r='.5' opacity='.39'/%3E%3Ccircle cx='19' cy='92' r='.8' opacity='.31'/%3E%3Ccircle cx='349' cy='533' r='1.0' opacity='.43'/%3E%3Ccircle cx='48' cy='225' r='1.0' opacity='.94'/%3E%3Ccircle cx='442' cy='58' r='.5' opacity='.33'/%3E%3Ccircle cx='332' cy='252' r='1.0' opacity='.90'/%3E%3Ccircle cx='214' cy='502' r='.6' opacity='.62'/%3E%3Ccircle cx='601' cy='487' r='.5' opacity='.68'/%3E%3Ccircle cx='566' cy='148' r='1.3' opacity='.77'/%3E%3Ccircle cx='68' cy='117' r='.7' opacity='.60'/%3E%3Ccircle cx='533' cy='381' r='.9' opacity='.82'/%3E%3Ccircle cx='417' cy='356' r='1.1' opacity='.67'/%3E%3Ccircle cx='346' cy='368' r='.7' opacity='.72'/%3E%3Ccircle cx='273' cy='422' r='.7' opacity='.69'/%3E%3Ccircle cx='299' cy='562' r='.8' opacity='.61'/%3E%3Ccircle cx='116' cy='362' r='.7' opacity='.35'/%3E%3Ccircle cx='165' cy='18' r='1.3' opacity='.67'/%3E%3Ccircle cx='54' cy='247' r='1.3' opacity='.65'/%3E%3Ccircle cx='398' cy='357' r='.6' opacity='.40'/%3E%3Ccircle cx='323' cy='321' r='.7' opacity='.34'/%3E%3Ccircle cx='422' cy='348' r='.8' opacity='.51'/%3E%3Ccircle cx='591' cy='484' r='.5' opacity='.31'/%3E%3C/g%3E%3Cg fill='%23ffe4c4'%3E%3Ccircle cx='237' cy='321' r='.5' opacity='.96'/%3E%3Ccircle cx='194' cy='206' r='.5' opacity='.55'/%3E%3Ccircle cx='386' cy='154' r='.6' opacity='.71'/%3E%3Ccircle cx='322' cy='357' r='.7' opacity='.64'/%3E%3C/g%3E%3Cg fill='%23dfe8ff'%3E%3Ccircle cx='238' cy='278' r='.5' opacity='.30'/%3E%3Ccircle cx='86' cy='375' r='1.2' opacity='.93'/%3E%3Ccircle cx='322' cy='181' r='.5' opacity='.34'/%3E%3Ccircle cx='264' cy='244' r='.5' opacity='.35'/%3E%3Ccircle cx='121' cy='375' r='.5' opacity='.69'/%3E%3C/g%3E%3Cg fill='%23ffd2a8'%3E%3Ccircle cx='571' cy='32' r='.5' opacity='.96'/%3E%3Ccircle cx='209' cy='273' r='.5' opacity='.33'/%3E%3Ccircle cx='599' cy='108' r='.5' opacity='.71'/%3E%3Ccircle cx='239' cy='472' r='.6' opacity='.88'/%3E%3Ccircle cx='195' cy='578' r='.5' opacity='.80'/%3E%3Ccircle cx='515' cy='577' r='.8' opacity='.69'/%3E%3Ccircle cx='123' cy='115' r='.8' opacity='.30'/%3E%3Ccircle cx='504' cy='472' r='.5' opacity='.96'/%3E%3C/g%3E%3C/svg%3E") 0 0/617px 617px}
 
-/* ===== переменные: тёмное оформление (по системе или вручную) ===== */
+/* ===== переменные: тёмное оформление (по системе или вручную) =====
+   Стекло — нейтральное, глубокого ночного цвета: краски дают небо, а не панели */
 @media(prefers-color-scheme:dark){:root[data-theme=modern][data-cosmos]:not([data-scheme=light]){color-scheme:dark;
---bg:#07051a;--card:rgba(22,17,52,.4);--s2:rgba(255,255,255,.075);--s3:rgba(255,255,255,.13);--line:rgba(255,255,255,.1);--field:rgba(10,7,30,.38);
---sb:rgba(255,255,255,.05);--gb:rgba(255,255,255,.055);--raise:rgba(255,255,255,.16);
---bd:rgba(255,255,255,.13);--bd2:rgba(255,255,255,.24);
---ink:#f3f0ff;--fg:#f3f0ff;--mut:rgba(224,218,255,.66);--acc:#f1ecff;--onacc:#140c33;--hi:#a98bff;
---tbg:rgba(8,6,24,.8);--tfg:#e8e4ff;
+--bg:#05070f;--card:rgba(16,21,40,.4);--s2:rgba(255,255,255,.07);--s3:rgba(255,255,255,.12);--line:rgba(255,255,255,.09);--field:rgba(2,4,12,.34);
+--sb:rgba(255,255,255,.045);--gb:rgba(255,255,255,.05);--raise:rgba(255,255,255,.14);
+--bd:rgba(200,215,255,.12);--bd2:rgba(200,215,255,.22);
+--ink:#eef1ff;--fg:#eef1ff;--mut:rgba(212,220,255,.66);--acc:#eef1ff;--onacc:#0a0e1e;--hi:#9d8cff;
+--tbg:rgba(3,5,14,.5);--tfg:#e6e9ff;
 --sh-s:0 1px 2px rgba(0,0,0,.35);--sh-m:0 2px 8px rgba(0,0,0,.3),0 12px 34px rgba(0,0,0,.35);--sh-l:0 4px 14px rgba(0,0,0,.35),0 30px 80px rgba(0,0,0,.55);
---pa:rgba(255,255,255,.12);--pa2:rgba(255,255,255,.18);
---cz-edge:inset 0 1px 0 rgba(255,255,255,.2),inset 0 0 0 1px rgba(255,255,255,.09);
---cz-btn:rgba(255,255,255,.07);--cz-btn-h:rgba(255,255,255,.15);--cz-glow:rgba(150,110,255,.55);
---cz-user:linear-gradient(135deg,rgba(130,90,255,.42),rgba(60,170,255,.26));--cz-pane:rgba(17,12,42,.64);
---cz-sky:radial-gradient(130% 100% at 50% 0%,#120a33,#07051a 60%,#030210);
---n1:rgba(140,60,255,.5);--n2:rgba(255,50,170,.36);--n3:rgba(0,190,255,.34);--n4:rgba(40,255,190,.2);--n5:rgba(255,120,60,.22);
---cz-star:rgba(255,255,255,.95);--cz-star2:rgba(190,210,255,.7);--cz-sheen:.16}}
+--pa:rgba(255,255,255,.1);--pa2:rgba(255,255,255,.15);
+--cz-edge:inset 0 1px 0 rgba(255,255,255,.16),inset 0 0 0 1px rgba(255,255,255,.07);
+--cz-btn:rgba(255,255,255,.06);--cz-btn-h:rgba(255,255,255,.13);--cz-glow:rgba(130,120,255,.45);
+--cz-user:linear-gradient(135deg,rgba(110,90,255,.32),rgba(50,140,255,.2));--cz-pane:rgba(10,13,28,.56);
+--cz-acc:rgba(122,98,255,.5);--cz-acc-h:rgba(138,116,255,.62);
+--cz-g1:rgba(124,77,255,.52);--cz-g2:rgba(214,70,190,.42);--cz-g3:rgba(54,170,255,.42);
+--cz-code:rgba(2,4,12,.5);--cz-term:rgba(2,4,12,.46);
+/* небо из CSS: почти чёрная глубина, Млечный Путь, туманности и россыпи звёзд (рисунки — в --cz-d1…--cz-d4 выше) */
+--cz-sky:radial-gradient(120% 90% at 72% 8%,#0b1122,#060811 52%,#020308);
+--cz-l1:var(--cz-d1);--cz-l2:var(--cz-d2);--cz-l3:var(--cz-d3);--cz-l4:var(--cz-d4);
+--cz-a1:none;--cz-a2:czGlow 18s ease-in-out infinite alternate;--cz-a4:czTwinkle 9s ease-in-out infinite alternate-reverse}}
 :root[data-theme=modern][data-cosmos][data-scheme=dark]{color-scheme:dark;
---bg:#07051a;--card:rgba(22,17,52,.4);--s2:rgba(255,255,255,.075);--s3:rgba(255,255,255,.13);--line:rgba(255,255,255,.1);--field:rgba(10,7,30,.38);
---sb:rgba(255,255,255,.05);--gb:rgba(255,255,255,.055);--raise:rgba(255,255,255,.16);
---bd:rgba(255,255,255,.13);--bd2:rgba(255,255,255,.24);
---ink:#f3f0ff;--fg:#f3f0ff;--mut:rgba(224,218,255,.66);--acc:#f1ecff;--onacc:#140c33;--hi:#a98bff;
---tbg:rgba(8,6,24,.8);--tfg:#e8e4ff;
+--bg:#05070f;--card:rgba(16,21,40,.4);--s2:rgba(255,255,255,.07);--s3:rgba(255,255,255,.12);--line:rgba(255,255,255,.09);--field:rgba(2,4,12,.34);
+--sb:rgba(255,255,255,.045);--gb:rgba(255,255,255,.05);--raise:rgba(255,255,255,.14);
+--bd:rgba(200,215,255,.12);--bd2:rgba(200,215,255,.22);
+--ink:#eef1ff;--fg:#eef1ff;--mut:rgba(212,220,255,.66);--acc:#eef1ff;--onacc:#0a0e1e;--hi:#9d8cff;
+--tbg:rgba(3,5,14,.5);--tfg:#e6e9ff;
 --sh-s:0 1px 2px rgba(0,0,0,.35);--sh-m:0 2px 8px rgba(0,0,0,.3),0 12px 34px rgba(0,0,0,.35);--sh-l:0 4px 14px rgba(0,0,0,.35),0 30px 80px rgba(0,0,0,.55);
---pa:rgba(255,255,255,.12);--pa2:rgba(255,255,255,.18);
---cz-edge:inset 0 1px 0 rgba(255,255,255,.2),inset 0 0 0 1px rgba(255,255,255,.09);
---cz-btn:rgba(255,255,255,.07);--cz-btn-h:rgba(255,255,255,.15);--cz-glow:rgba(150,110,255,.55);
---cz-user:linear-gradient(135deg,rgba(130,90,255,.42),rgba(60,170,255,.26));--cz-pane:rgba(17,12,42,.64);
---cz-sky:radial-gradient(130% 100% at 50% 0%,#120a33,#07051a 60%,#030210);
---n1:rgba(140,60,255,.5);--n2:rgba(255,50,170,.36);--n3:rgba(0,190,255,.34);--n4:rgba(40,255,190,.2);--n5:rgba(255,120,60,.22);
---cz-star:rgba(255,255,255,.95);--cz-star2:rgba(190,210,255,.7);--cz-sheen:.16}
+--pa:rgba(255,255,255,.1);--pa2:rgba(255,255,255,.15);
+--cz-edge:inset 0 1px 0 rgba(255,255,255,.16),inset 0 0 0 1px rgba(255,255,255,.07);
+--cz-btn:rgba(255,255,255,.06);--cz-btn-h:rgba(255,255,255,.13);--cz-glow:rgba(130,120,255,.45);
+--cz-user:linear-gradient(135deg,rgba(110,90,255,.32),rgba(50,140,255,.2));--cz-pane:rgba(10,13,28,.56);
+--cz-acc:rgba(122,98,255,.5);--cz-acc-h:rgba(138,116,255,.62);
+--cz-g1:rgba(124,77,255,.52);--cz-g2:rgba(214,70,190,.42);--cz-g3:rgba(54,170,255,.42);
+--cz-code:rgba(2,4,12,.5);--cz-term:rgba(2,4,12,.46);
+--cz-sky:radial-gradient(120% 90% at 72% 8%,#0b1122,#060811 52%,#020308);
+--cz-l1:var(--cz-d1);--cz-l2:var(--cz-d2);--cz-l3:var(--cz-d3);--cz-l4:var(--cz-d4);
+--cz-a1:none;--cz-a2:czGlow 18s ease-in-out infinite alternate;--cz-a4:czTwinkle 9s ease-in-out infinite alternate-reverse}
 
-/* ===== живой космос: небо, две туманности, звёзды, радужный отлив =====
-   Слои почти размером с экран; движутся только transform и opacity. Туманности по краям прозрачные, поэтому, уплывая,
-   они открывают то же небо — шва не видно */
+/* ===== небо из CSS: четыре слоя на всю страницу =====
+   Слои почти размером с экран; движутся только transform и opacity. Рисунок слоёв — в переменных --cz-l1…--cz-l4:
+   у светлого и тёмного оформления он свой. Светлые туманности по краям прозрачные, поэтому, уплывая, открывают то же небо — шва не видно */
 :root[data-theme=modern][data-cosmos]{background:var(--cz-sky) fixed}
 :root[data-theme=modern][data-cosmos] body{background:transparent}
 :root[data-theme=modern][data-cosmos]::before,:root[data-theme=modern][data-cosmos]::after,
 :root[data-theme=modern][data-cosmos] body::before,:root[data-theme=modern][data-cosmos] body::after{content:"";display:block;position:fixed;inset:0;z-index:-1;pointer-events:none}
-/* туманность 1 — фиолетово-розово-голубая, медленно плывёт и поворачивается */
-:root[data-theme=modern][data-cosmos]::before{inset:-8vmax;will-change:transform;
- background:radial-gradient(30% 26% at 26% 30%,var(--n1),transparent 70%),radial-gradient(26% 22% at 74% 26%,var(--n2),transparent 70%),
- radial-gradient(32% 28% at 66% 74%,var(--n3),transparent 70%),radial-gradient(22% 20% at 32% 72%,var(--n4),transparent 70%);
- animation:czDriftA 46s ease-in-out infinite alternate}
-/* туманность 2 — другие цвета в других местах; то проступает, то тает: цвета перетекают одна в другую */
-:root[data-theme=modern][data-cosmos]::after{inset:-8vmax;will-change:transform,opacity;
- background:radial-gradient(28% 24% at 68% 42%,var(--n1),transparent 70%),radial-gradient(24% 22% at 30% 56%,var(--n3),transparent 70%),
- radial-gradient(26% 22% at 52% 20%,var(--n5),transparent 70%),radial-gradient(28% 22% at 44% 82%,var(--n2),transparent 70%);
- animation:czDriftB 38s ease-in-out infinite alternate,czBreath 13s ease-in-out infinite alternate}
-/* звёзды — пять сеток разного шага (узор не повторяется заметно), мерцают */
-:root[data-theme=modern][data-cosmos] body::before{
- background:
-  radial-gradient(1.3px 1.3px at 20px 30px,var(--cz-star),transparent 100%) 0 0/173px 173px,
-  radial-gradient(1px 1px at 90px 110px,var(--cz-star),transparent 100%) 0 0/131px 131px,
-  radial-gradient(1.6px 1.6px at 150px 60px,var(--cz-star2),transparent 100%) 0 0/239px 239px,
-  radial-gradient(1px 1px at 40px 190px,var(--cz-star2),transparent 100%) 0 0/211px 211px,
-  radial-gradient(2px 2px at 200px 220px,var(--cz-star),transparent 100%) 0 0/311px 311px;
- animation:czTwinkle 6s ease-in-out infinite alternate}
-/* радужный отлив по диагонали — едва заметный, то ярче, то тише */
-:root[data-theme=modern][data-cosmos] body::after{
- background:linear-gradient(115deg,transparent 8%,var(--n1) 26%,transparent 42%,var(--n3) 58%,transparent 72%,var(--n5) 88%,transparent);
- animation:czSheen 17s ease-in-out infinite alternate}
+/* слой 1: в светлом — туманность, которая медленно плывёт и поворачивается; в тёмном — неподвижный Млечный Путь */
+:root[data-theme=modern][data-cosmos]::before{inset:-8vmax;will-change:transform;background:var(--cz-l1);animation:var(--cz-a1)}
+/* слой 2: в светлом — другие цвета в других местах, то проступают, то тают; в тёмном — две тусклые туманности медленно дышат */
+:root[data-theme=modern][data-cosmos]::after{inset:-8vmax;will-change:transform,opacity;background:var(--cz-l2);animation:var(--cz-a2)}
+/* слой 3 — звёзды, мерцают: в светлом — пять сеток разного шага (узор не повторяется заметно), в тёмном — россыпь без сетки */
+:root[data-theme=modern][data-cosmos] body::before{background:var(--cz-l3);animation:czTwinkle 6s ease-in-out infinite alternate}
+/* слой 4: в светлом — едва заметный радужный отлив по диагонали; в тёмном — вторая россыпь звёзд, мерцает вразнобой с первой */
+:root[data-theme=modern][data-cosmos] body::after{background:var(--cz-l4);animation:var(--cz-a4)}
 @keyframes czDriftA{0%{transform:translate3d(-3%,-2%,0) rotate(0deg) scale(1)}50%{transform:translate3d(3%,2%,0) rotate(10deg) scale(1.08)}100%{transform:translate3d(-1%,4%,0) rotate(-7deg) scale(1.03)}}
 @keyframes czDriftB{0%{transform:translate3d(4%,3%,0) rotate(0deg) scale(1.05)}50%{transform:translate3d(-3%,-1%,0) rotate(-12deg) scale(.98)}100%{transform:translate3d(1%,-4%,0) rotate(8deg) scale(1.1)}}
 @keyframes czBreath{0%{opacity:.15}100%{opacity:1}}
+@keyframes czGlow{0%{opacity:.55}100%{opacity:1}}
 /* живое небо — холст WebGL (theme-cosmos-sky.js) позади всего. Пока он рисует (на <html> есть data-czgl), CSS-небо выше не нужно;
    нет WebGL — остаётся оно */
 #cz-sky{display:none}
@@ -111,21 +137,27 @@
 @keyframes czAngle{to{--cz-a:360deg}}
 
 /* ===== мутное стекло: большие панели ===== */
-:root[data-theme=modern][data-cosmos] :is(nav,.keys,.fx-tb,.fx-pb,.fx-find,.fx-hd,.fx-vt,.fx-vtool,.fx-vs,.fx-mc,.fx-main.ls .fx-lh){background:var(--card);-webkit-backdrop-filter:var(--cz-blur);backdrop-filter:var(--cz-blur)}
+:root[data-theme=modern][data-cosmos] :is(nav,.keys,.fx-tb,.fx-pb,.fx-find,.fx-hd,.fx-mc,.fx-side,.fx-main.ls .fx-lh){background:var(--card);-webkit-backdrop-filter:var(--cz-blur);backdrop-filter:var(--cz-blur)}
 :root[data-theme=modern][data-cosmos] #petbar{background:transparent;box-shadow:inset 0 -1px 0 rgba(255,255,255,.06),0 12px 40px -24px var(--cz-glow)}
 /* у верхней панели стекло — на подложке ::before, а не на ней самой: элемент с размытием становится «корнем» размытия для всего,
    что внутри, а история чатов висит внутри панели — её стекло видело бы только панель, и сквозь окно резко проступал бы чат */
 :root[data-theme=modern][data-cosmos] #petbar::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:var(--card);-webkit-backdrop-filter:var(--cz-blur);backdrop-filter:var(--cz-blur)}
 :root[data-theme=modern][data-cosmos] nav{box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
+:root[data-theme=modern][data-cosmos] .fx-side{box-shadow:inset -1px 0 0 rgba(255,255,255,.06)}
 :root[data-theme=modern][data-cosmos] #v-files{background:transparent}
 :root[data-theme=modern][data-cosmos] #boot{background:var(--cz-sky)}
 /* окна, меню, всплывашки */
 :root[data-theme=modern][data-cosmos] :is(dialog,.chist,.jr,.fx-menu,.fx-act,.hpop,.fx-win,.fx-pls,.chist-g){-webkit-backdrop-filter:var(--cz-blur);backdrop-filter:var(--cz-blur)}
-:root[data-theme=modern][data-cosmos] :is(dialog,.chist,.jr,.fx-menu,.fx-act,.hpop){box-shadow:var(--cz-edge),var(--sh-l)}
+:root[data-theme=modern][data-cosmos] :is(dialog,.chist,.jr,.fx-menu,.fx-act,.hpop,.fx-win){box-shadow:var(--cz-edge),var(--sh-l)}
 :root[data-theme=modern][data-cosmos] .chist-g{background:transparent}
+/* окно просмотра файла — одно стекло: шапка, панель инструментов, строка состояния и сам просмотр — без своих слоёв */
+:root[data-theme=modern][data-cosmos] .fx-win{background:var(--cz-pane)}
+:root[data-theme=modern][data-cosmos] :is(.fx-vt,.fx-vtool,.fx-vs,.fx-vb){background:transparent}
 /* история чатов: стекло плотнее (под ним переписка), шапка групп при прокрутке — своё стекло поверх строк,
-   «Новый чат» — переливающаяся кнопка, как «Отправить»; выбранный и открытый чат — светящиеся */
+   «Новый чат» — переливающаяся кнопка, как «Отправить»; выбранный и открытый чат — светящиеся.
+   Так же плотнее журнал и меню: они висят над текстом, а не над небом */
 :root[data-theme=modern][data-cosmos] .chist{background:var(--cz-pane);border-radius:18px}
+:root[data-theme=modern][data-cosmos] :is(.jr,.fx-menu,.fx-act,.hpop){background:var(--cz-pane)}
 :root[data-theme=modern][data-cosmos] .chist .wbar{background:transparent}
 :root[data-theme=modern][data-cosmos] .chist .chist-g{background:var(--cz-pane);-webkit-backdrop-filter:blur(14px) saturate(160%);backdrop-filter:blur(14px) saturate(160%)}
 :root[data-theme=modern][data-cosmos] .chist .chist-s{background:var(--field);box-shadow:var(--cz-edge)}
@@ -135,29 +167,67 @@
 :root[data-theme=modern][data-cosmos] .chist .crow.on .crow-t{color:var(--fg)}
 :root[data-theme=modern][data-cosmos] .chist .crow-in{background:var(--field)}
 :root[data-theme=modern][data-cosmos] .chist .chist-f{border-top-color:var(--line)}
-/* внутри окна настроек — одно стекло, без слоёв друг на друге */
-:root[data-theme=modern][data-cosmos] :is(dialog .wbar,dialog .wfoot,#dlg .sbody,.dsw-b){background:transparent}
-:root[data-theme=modern][data-cosmos] dialog::backdrop{background:rgba(8,5,28,.28);-webkit-backdrop-filter:blur(8px) saturate(140%);backdrop-filter:blur(8px) saturate(140%)}
+/* внутри окна настроек (и отчёта) — одно стекло, без слоёв друг на друге */
+:root[data-theme=modern][data-cosmos] :is(dialog .wbar,dialog .wfoot,#dlg .sbody,.dsw-b,.ins-b){background:transparent}
+:root[data-theme=modern][data-cosmos] dialog::backdrop{background:rgba(6,6,24,.26);-webkit-backdrop-filter:blur(8px) saturate(140%);backdrop-filter:blur(8px) saturate(140%)}
 /* карточки, облачка, подсказки */
-:root[data-theme=modern][data-cosmos] :is(.rbub,.more,.q,#tobot,.fc,.chip,.grp,#dlg .fold,.note,.prev,.snote .cmpt,.wa-kw,.m.e.ck:is([data-s=stop],[data-s=fail])){-webkit-backdrop-filter:var(--cz-blur-s);backdrop-filter:var(--cz-blur-s)}
+:root[data-theme=modern][data-cosmos] :is(.rbub,.more,.q,#tobot,.fc,.chip,.grp,#dlg .fold,.note,.prev,.snote .cmpt,.wa-kw,.m.e,.xmw){-webkit-backdrop-filter:var(--cz-blur-s);backdrop-filter:var(--cz-blur-s)}
 :root[data-theme=modern][data-cosmos] :is(.rbub,.more,.q,#tobot,.fc,.chip){box-shadow:var(--cz-edge),var(--sh-m)}
-:root[data-theme=modern][data-cosmos] :is(.grp,#dlg .fold){box-shadow:var(--cz-edge)}
+:root[data-theme=modern][data-cosmos] :is(.grp,#dlg .fold,.xmw){box-shadow:var(--cz-edge)}
 :root[data-theme=modern][data-cosmos] .rbub::before{background:var(--card);-webkit-backdrop-filter:var(--cz-blur-s);backdrop-filter:var(--cz-blur-s)}
+/* всплывающие сообщения внизу — тоже стекло (у «Современной» они сплошные, цвета текста) */
+:root[data-theme=modern][data-cosmos] :is(.rtoast,.snack,.fx-toast){background:var(--cz-pane);color:var(--fg);box-shadow:var(--cz-edge),var(--sh-l);-webkit-backdrop-filter:var(--cz-blur);backdrop-filter:var(--cz-blur)}
+:root[data-theme=modern][data-cosmos] .snack .pbtn{background:var(--cz-btn-h);color:var(--fg);box-shadow:var(--cz-edge)}
+:root[data-theme=modern][data-cosmos] .hbm.nope::after{background:var(--cz-pane);color:var(--fg);box-shadow:var(--cz-edge),var(--sh-m);-webkit-backdrop-filter:var(--cz-blur-s);backdrop-filter:var(--cz-blur-s)}
+:root[data-theme=modern][data-cosmos] .fx-main.drag::after{background:var(--cz-pane);-webkit-backdrop-filter:var(--cz-blur-s);backdrop-filter:var(--cz-blur-s)}
 /* твои сообщения — цветное стекло */
 :root[data-theme=modern][data-cosmos] .m.u{background:var(--cz-user);-webkit-backdrop-filter:var(--cz-blur-s);backdrop-filter:var(--cz-blur-s);box-shadow:var(--cz-edge),0 8px 28px -14px var(--cz-glow)}
 :root[data-theme=modern][data-cosmos] .m.u code{background:rgba(255,255,255,.14)}
+
+/* ===== код, таблицы, схемы, формулы ===== */
+/* код — дымчатое тёмное стекло: одно на всю карточку, шапка и текст — без своих слоёв */
+:root[data-theme=modern][data-cosmos] .cb:not(.xt):not(.xg){background:var(--cz-code);box-shadow:var(--cz-edge-d),0 0 0 1px rgba(20,16,50,.18),var(--sh-m);-webkit-backdrop-filter:var(--cz-blur-s);backdrop-filter:var(--cz-blur-s)}
+:root[data-theme=modern][data-cosmos] .cb:not(.xt):not(.xg) .ch{background:rgba(255,255,255,.05);color:#b4b8c8;border-bottom-color:rgba(255,255,255,.07)}
+:root[data-theme=modern][data-cosmos] .m pre{background:var(--cz-code);box-shadow:var(--cz-edge-d);-webkit-backdrop-filter:var(--cz-blur-s);backdrop-filter:var(--cz-blur-s)}
+:root[data-theme=modern][data-cosmos] .cb pre{background:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+:root[data-theme=modern][data-cosmos] :is(.cb,.fx-code) .hc{color:#a3abbd}
+/* таблицы и схемы — светлое стекло, как панели */
+:root[data-theme=modern][data-cosmos] .cb:is(.xt,.xg){background:var(--card);box-shadow:var(--cz-edge),0 0 0 1px var(--bd);-webkit-backdrop-filter:var(--cz-blur-s);backdrop-filter:var(--cz-blur-s)}
+:root[data-theme=modern][data-cosmos] .xt .xsc{background:transparent}
+:root[data-theme=modern][data-cosmos] .xt th{background:var(--sb);border-bottom-color:var(--bd2)}
+:root[data-theme=modern][data-cosmos] .xg .xgb{background:radial-gradient(color-mix(in srgb,var(--fg) 10%,transparent) 1px,transparent 1.2px) 0 0/18px 18px}
+
+/* ===== терминал — дымчатое стекло: небо мутно просвечивает сквозь экран =====
+   Стекло — одно, на .crt: экран, окно ttyd и сам xterm прозрачные (цвет фона xterm — --tview, его берёт client.js) */
+:root[data-theme=modern][data-cosmos] .crt{background:var(--cz-term);-webkit-backdrop-filter:var(--cz-blur);backdrop-filter:var(--cz-blur)}
+:root[data-theme=modern][data-cosmos] :is(.scr,#tty){background:transparent}
+:root[data-theme=modern][data-cosmos] .tbar{background:var(--cz-term);border-top-color:rgba(255,255,255,.08);-webkit-backdrop-filter:var(--cz-blur);backdrop-filter:var(--cz-blur)}
+:root[data-theme=modern][data-cosmos] #tsend{background:rgba(255,255,255,.14);color:#eef1ff;box-shadow:inset 0 1px 0 rgba(255,255,255,.22),inset 0 0 0 1px rgba(255,255,255,.1)}
+@media(hover:hover){:root[data-theme=modern][data-cosmos] #tsend:hover{background:rgba(255,255,255,.22)}}
+/* код в проводнике и строки загрузки — то же дымчатое стекло */
+:root[data-theme=modern][data-cosmos] :is(.fx-code,.fx-hex,.bcrt){background:var(--cz-code)}
+:root[data-theme=modern][data-cosmos] .fx-code .gut{background:rgba(255,255,255,.03);color:#8a8fa3}
 
 /* ===== кнопки и значки — стеклянные «таблетки» ===== */
 :root[data-theme=modern][data-cosmos] .ib{background:var(--cz-btn);color:var(--fg);box-shadow:var(--cz-edge);-webkit-backdrop-filter:var(--cz-blur-s);backdrop-filter:var(--cz-blur-s);transition:background-color .2s,box-shadow .25s,transform .2s var(--ez)}
 :root[data-theme=modern][data-cosmos] .ib:active{transform:scale(.92);box-shadow:var(--cz-edge)}
 :root[data-theme=modern][data-cosmos] .pbtn{background:var(--cz-btn);box-shadow:var(--cz-edge);-webkit-backdrop-filter:var(--cz-blur-s);backdrop-filter:var(--cz-blur-s)}
-/* главные кнопки (у «Современной» они цвета акцента с контрастной надписью) — цветное переливающееся стекло с белой надписью */
+/* главные кнопки (у «Современной» они цвета акцента с контрастной надписью) — цветное переливающееся стекло с белой надписью:
+   небо мутно просвечивает сквозь цвет */
 :root[data-theme=modern][data-cosmos] :is(.chist .chist-new,.empty .pbtn,.ag-paste .pbtn,.dsw-no .pbtn,.wa-do .pbtn,.wa-ka .pbtn,.fx-df .pbtn.p,#dlg .wa .fold .pbtn){
- color:#fff;background:linear-gradient(120deg,#7c4dff,#e44bc6,#36b9ff,#7c4dff) 0 0/260% 100%;box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 6px 20px -8px rgba(124,77,255,.75);animation:czShift 9s linear infinite}
+ color:#fff;background:linear-gradient(120deg,var(--cz-g1),var(--cz-g2),var(--cz-g3),var(--cz-g1)) 0 0/260% 100%;text-shadow:0 1px 2px rgba(10,0,40,.28);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.38),inset 0 0 0 1px rgba(255,255,255,.12),0 6px 20px -8px var(--cz-glow);-webkit-backdrop-filter:var(--cz-blur-s);backdrop-filter:var(--cz-blur-s);animation:czShift 9s linear infinite}
 :root[data-theme=modern][data-cosmos] :is(.chist .chist-new,.empty .pbtn,.ag-paste .pbtn,.dsw-no .pbtn,.wa-do .pbtn,.wa-ka .pbtn,.fx-df .pbtn.p,#dlg .wa .fold .pbtn):hover:not(:disabled){
- color:#fff;background:linear-gradient(120deg,#8d63ff,#f05ad2,#4cc6ff,#8d63ff) 0 0/260% 100%;filter:none;box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 0 24px -6px var(--cz-glow)}
+ color:#fff;background:linear-gradient(rgba(255,255,255,.12),rgba(255,255,255,.12)),linear-gradient(120deg,var(--cz-g1),var(--cz-g2),var(--cz-g3),var(--cz-g1)) 0 0/260% 100%;filter:none;
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.5),inset 0 0 0 1px rgba(255,255,255,.2),0 0 24px -6px var(--cz-glow)}
 :root[data-theme=modern][data-cosmos] .pbtn:active:not(:disabled){box-shadow:var(--cz-edge)}
+/* остальные кнопки цвета акцента (выбранные переключатели, «Проверить», «Скопировать», выбранный файл…) — цветное стекло */
+:root[data-theme=modern][data-cosmos] :is(.fc .fb button,.row .p,dialog .eye[aria-pressed=true],[data-act=webcheck],.hcp,.fx-tbn.on,.fx-tbn.p,.mp-f[aria-pressed=true],.ins-bt:not(.ins-gh),.qm[aria-expanded=true],.fx-it.sel .fx-nm){
+ background:var(--cz-acc);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.3),inset 0 0 0 1px rgba(255,255,255,.1)}
+:root[data-theme=modern][data-cosmos] :is(.fc .fb button,.row .p,[data-act=webcheck],.hcp,.fx-tbn.p,.ins-bt:not(.ins-gh)){-webkit-backdrop-filter:var(--cz-blur-s);backdrop-filter:var(--cz-blur-s)}
+:root[data-theme=modern][data-cosmos] .sw input:checked{background:var(--cz-acc)}
 @media(hover:hover){
+ :root[data-theme=modern][data-cosmos] :is(.fc .fb button,.row .p,[data-act=webcheck],.hcp,.fx-tbn.p,.ins-bt:not(.ins-gh)):hover:not(:disabled){background:var(--cz-acc-h);color:#fff}
  :root[data-theme=modern][data-cosmos] .ib:hover{background:var(--cz-btn-h);color:var(--fg);box-shadow:var(--cz-edge),0 0 18px -4px var(--cz-glow)}
  :root[data-theme=modern][data-cosmos] .pbtn:hover:not(:disabled){background:var(--cz-btn-h);box-shadow:var(--cz-edge),0 0 20px -6px var(--cz-glow)}
  :root[data-theme=modern][data-cosmos] :is(.q,.more,#tobot,.chip):hover{box-shadow:var(--cz-edge),0 0 0 1px var(--bd2),0 0 26px -8px var(--cz-glow)}}
@@ -165,32 +235,40 @@
 :root[data-theme=modern][data-cosmos] nav button.on::before{filter:drop-shadow(0 0 6px var(--hi))}
 :root[data-theme=modern][data-cosmos] nav button.on{text-shadow:0 0 12px color-mix(in srgb,var(--hi) 60%,transparent)}
 /* «Отправить» — переливающееся цветное стекло */
-:root[data-theme=modern][data-cosmos] .bar .go{color:#fff;background:linear-gradient(120deg,#7c4dff,#e44bc6,#36b9ff,#7c4dff) 0 0/260% 100%;
- box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 6px 20px -6px rgba(124,77,255,.75);animation:czShift 7s linear infinite}
-:root[data-theme=modern][data-cosmos] .bar .go:hover{background:linear-gradient(120deg,#8d63ff,#f05ad2,#4cc6ff,#8d63ff) 0 0/260% 100%}
+:root[data-theme=modern][data-cosmos] .bar .go{color:#fff;background:linear-gradient(120deg,var(--cz-g1),var(--cz-g2),var(--cz-g3),var(--cz-g1)) 0 0/260% 100%;
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.42),inset 0 0 0 1px rgba(255,255,255,.14),0 6px 20px -6px var(--cz-glow);animation:czShift 7s linear infinite}
+:root[data-theme=modern][data-cosmos] .bar .go:hover{background:linear-gradient(rgba(255,255,255,.12),rgba(255,255,255,.12)),linear-gradient(120deg,var(--cz-g1),var(--cz-g2),var(--cz-g3),var(--cz-g1)) 0 0/260% 100%}
 :root[data-theme=modern][data-cosmos] .bar .go:disabled{animation:none;opacity:.55}
+/* «Отправить», пока поле пустое, и «Стоп» — своего цвета (как у «Современной»): перелив под ним не виден — не гоняем его зря */
+:root[data-theme=modern][data-cosmos] #stop{animation:none}
+:root[data-theme=modern][data-cosmos] #chips[hidden]+.bar:has(#inp:placeholder-shown) #send{animation:none}
 /* главная кнопка внизу окон */
-:root[data-theme=modern][data-cosmos] .wfoot .p{background:linear-gradient(120deg,#7c4dff,#4f7dff 55%,#36b9ff);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 6px 20px -8px rgba(124,77,255,.8)}
-/* поле ввода — стеклянная капсула; в фокусе по кромке бежит радуга */
-:root[data-theme=modern][data-cosmos] .bar:not(.tbar){border:1px solid transparent;
- background:linear-gradient(var(--card),var(--card)) padding-box,linear-gradient(var(--bd2),var(--bd2)) border-box;
- box-shadow:var(--cz-edge),var(--sh-m);-webkit-backdrop-filter:var(--cz-blur);backdrop-filter:var(--cz-blur)}
-:root[data-theme=modern][data-cosmos] .bar:not(.tbar):focus-within{
- background:linear-gradient(var(--card),var(--card)) padding-box,conic-gradient(from var(--cz-a),#7c4dff,#e44bc6,#ffb24d,#36e2b4,#36b9ff,#7c4dff) border-box;
- box-shadow:var(--cz-edge),0 0 30px -8px var(--cz-glow),var(--sh-m);animation:czAngle 5s linear infinite}
+:root[data-theme=modern][data-cosmos] .wfoot .p{color:#fff;background:linear-gradient(120deg,var(--cz-g1),var(--cz-g3));text-shadow:0 1px 2px rgba(10,0,40,.28);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.38),inset 0 0 0 1px rgba(255,255,255,.12),0 6px 20px -8px var(--cz-glow)}
+@media(hover:hover){:root[data-theme=modern][data-cosmos] .wfoot .p:hover{background:linear-gradient(rgba(255,255,255,.12),rgba(255,255,255,.12)),linear-gradient(120deg,var(--cz-g1),var(--cz-g3))}}
+/* поле ввода — стеклянная капсула; в фокусе по кромке бежит радуга. Радуга — на отдельном кольце (::after с маской):
+   под полупрозрачным стеклом цветная подложка просвечивала бы и красила всю капсулу */
+:root[data-theme=modern][data-cosmos] .bar:not(.tbar){position:relative;border:0;background:var(--card);
+ box-shadow:var(--cz-edge),0 0 0 1px var(--bd2),var(--sh-m);-webkit-backdrop-filter:var(--cz-blur);backdrop-filter:var(--cz-blur)}
+:root[data-theme=modern][data-cosmos] .bar:not(.tbar)::after{content:"";position:absolute;inset:-1px;z-index:1;padding:1.5px;border-radius:23px;pointer-events:none;
+ background:conic-gradient(from var(--cz-a),#7c4dff,#e44bc6,#ffb24d,#36e2b4,#36b9ff,#7c4dff);
+ -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;
+ opacity:0;transition:opacity .3s}
+:root[data-theme=modern][data-cosmos] .bar:not(.tbar):focus-within{box-shadow:var(--cz-edge),0 0 0 1px transparent,0 0 30px -8px var(--cz-glow),var(--sh-m)}
+:root[data-theme=modern][data-cosmos] .bar:not(.tbar):focus-within::after{opacity:1;animation:czAngle 5s linear infinite}
 /* выбранная тема — радужное кольцо */
 :root[data-theme=modern][data-cosmos] .tg button.on{box-shadow:0 0 0 2px var(--hi),0 0 22px -4px var(--cz-glow)}
 /* полосы прокрутки — тонкие, полупрозрачные */
-:root[data-theme=modern][data-cosmos] *{scrollbar-color:rgba(160,140,255,.35) transparent}
+:root[data-theme=modern][data-cosmos] *{scrollbar-color:rgba(160,150,255,.35) transparent}
 
 /* стекло там, где браузер не умеет размывать, — плотнее, чтобы текст читался */
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
- :root[data-theme=modern][data-cosmos]{--card:rgba(250,248,255,.9);--s2:rgba(255,255,255,.8);--cz-pane:rgba(250,248,255,.95)}
- @media(prefers-color-scheme:dark){:root[data-theme=modern][data-cosmos]:not([data-scheme=light]){--card:rgba(18,14,44,.9);--s2:rgba(40,34,80,.85);--cz-pane:rgba(16,12,40,.95)}}
- :root[data-theme=modern][data-cosmos][data-scheme=dark]{--card:rgba(18,14,44,.9);--s2:rgba(40,34,80,.85);--cz-pane:rgba(16,12,40,.95)}}
+ :root[data-theme=modern][data-cosmos]{--card:rgba(250,248,255,.9);--s2:rgba(255,255,255,.8);--cz-pane:rgba(250,248,255,.95);--cz-btn:rgba(255,255,255,.7);--cz-code:rgba(22,17,50,.94);--cz-term:rgba(20,16,44,.94)}
+ @media(prefers-color-scheme:dark){:root[data-theme=modern][data-cosmos]:not([data-scheme=light]){--card:rgba(12,16,32,.9);--s2:rgba(36,42,70,.85);--cz-pane:rgba(10,13,28,.95);--cz-btn:rgba(36,42,70,.8);--cz-code:rgba(6,8,18,.92);--cz-term:rgba(6,8,18,.92)}}
+ :root[data-theme=modern][data-cosmos][data-scheme=dark]{--card:rgba(12,16,32,.9);--s2:rgba(36,42,70,.85);--cz-pane:rgba(10,13,28,.95);--cz-btn:rgba(36,42,70,.8);--cz-code:rgba(6,8,18,.92);--cz-term:rgba(6,8,18,.92)}}
 /* «Уменьшить движение» — всё замирает */
 @media(prefers-reduced-motion:reduce){
  :root[data-theme=modern][data-cosmos]::before,:root[data-theme=modern][data-cosmos]::after,
  :root[data-theme=modern][data-cosmos] body::before,:root[data-theme=modern][data-cosmos] body::after,
- :root[data-theme=modern][data-cosmos] .bar .go,:root[data-theme=modern][data-cosmos] .bar:not(.tbar):focus-within,.tg [data-t=cosmos],
+ :root[data-theme=modern][data-cosmos] .bar .go,:root[data-theme=modern][data-cosmos] .bar:not(.tbar):focus-within::after,.tg [data-t=cosmos],
  :root[data-theme=modern][data-cosmos] :is(.chist .chist-new,.empty .pbtn,.ag-paste .pbtn,.dsw-no .pbtn,.wa-do .pbtn,.wa-ka .pbtn,.fx-df .pbtn.p,#dlg .wa .fold .pbtn){animation:none}}

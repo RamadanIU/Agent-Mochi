@@ -3592,7 +3592,9 @@ const fit = () => { const t = xterm(); try { t && t.fit && t.fit(); } catch (e) 
 
 /* цвета: #rrggbb → смесь. Палитра ANSI монохромная, как у старого ЭЛТ-экрана:
    все цвета — люминофор темы; «чёрный» — фон, «ярко-чёрный» — приглушённый люминофор (подсказки, строка tmux) */
-const hex = c => { c = String(c || '').trim().replace('#', ''); if (c.length === 3) c = c.replace(/./g, '$&$&'); const n = parseInt(c, 16); return /^[0-9a-f]{6}$/i.test(c) ? [n >> 16, n >> 8 & 255, n & 255] : null; };
+/* понимает и rgb()/rgba() (стеклянные темы задают фон с прозрачностью): берёт цвет, прозрачность отбрасывает */
+const hex = c => { c = String(c || '').trim(); const m = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/i.exec(c); if (m) return [+m[1], +m[2], +m[3]].map(v => Math.min(255, v));
+  c = c.replace('#', ''); if (c.length === 3) c = c.replace(/./g, '$&$&'); const n = parseInt(c, 16); return /^[0-9a-f]{6}$/i.test(c) ? [n >> 16, n >> 8 & 255, n & 255] : null; };
 const mix = (a, b, k) => { const x = hex(a), y = hex(b); if (!x || !y) return a || b; return '#' + x.map((v, i) => Math.round(v + (y[i] - v) * k).toString(16).padStart(2, '0')).join(''); };
 /* современная тема — обычный тёмный терминал: настоящие цвета ANSI, без свечения */
 const modern = () => de.dataset.theme === 'modern';
@@ -3601,7 +3603,10 @@ const ANSI = { black: '#3a3a40', red: '#ff6b6b', green: '#5fd38d', yellow: '#f2c
 function ttyTheme() {
   const cs = getComputedStyle(de), v = n => cs.getPropertyValue(n).trim();
   const bg = v('--tbg') || '#1b1230', fg = v('--tfg') || '#7dffb0';
-  if (modern()) return { ...ANSI, background: bg, foreground: fg, cursor: fg, cursorAccent: bg, selectionBackground: mix(bg, fg, .25), selectionForeground: fg };
+  /* стеклянная тема («Космос», --tview: transparent): xterm прозрачный — стекло под ним рисует страница; цвет фона тот же,
+     только без заливки (по нему xterm смешивает выделение), под курсором — сплошной цвет фона */
+  const rgb = hex(bg), view = v('--tview') === 'transparent' && rgb ? `rgba(${rgb.join(',')},0)` : bg, solid = rgb ? mix(bg, bg, 0) : bg;
+  if (modern()) return { ...ANSI, background: view, foreground: fg, cursor: fg, cursorAccent: solid, selectionBackground: mix(bg, fg, .25), selectionForeground: fg };
   const th = { background: bg, foreground: fg, cursor: fg, cursorAccent: bg, selectionBackground: mix(bg, fg, .3), selectionForeground: fg, black: bg, brightBlack: mix(bg, fg, .55) };
   for (const c of ['red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white']) th[c] = th['bright' + c[0].toUpperCase() + c.slice(1)] = fg;
   return th;
@@ -3635,6 +3640,8 @@ html,body{background:transparent!important}
   }
   const th = ttyTheme();
   tty.style.visibility = '';
+  /* схема цветов окна ttyd — как у страницы: иначе браузер кладёт под окно сплошную подложку, и прозрачный терминал не просвечивает */
+  try { d.documentElement.style.colorScheme = getComputedStyle(tty).colorScheme || ''; } catch (e) {}
   const md = modern();
   d.documentElement.style.setProperty('--glow', md ? 'transparent' : th.foreground + '8c');
   const mono = getComputedStyle(de).getPropertyValue('--mono').trim() || 'VT323, monospace';
@@ -3646,7 +3653,7 @@ html,body{background:transparent!important}
     t.options.fontFamily = mono + ', monospace'; t.options.fontFamily = mono; fit();
   });
 }
-new MutationObserver(() => tty && ttyLook()).observe(de, { attributes: true, attributeFilter: ['data-theme', 'data-scheme'] });
+new MutationObserver(() => tty && ttyLook()).observe(de, { attributes: true, attributeFilter: ['data-theme', 'data-scheme', 'data-cosmos'] });
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => tty && ttyLook());
 
 function tx(s) {
