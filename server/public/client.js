@@ -35,6 +35,11 @@ css.textContent = `
 #p-srv .note{display:block;margin-top:18px;font-size:9px;line-height:1.7;color:var(--mut);word-break:break-all}
 [data-act=sretry] .pi{--ico:var(--i-restore)}
 .snote .ea{justify-content:center;margin-top:10px}
+/* заметка о сжатии контекста: что вошло в сводку — свёрнуто под ней */
+.snote .cmpd{margin-top:8px;text-align:left}
+.snote .cmpd summary{cursor:pointer;color:var(--acc);text-align:center;list-style:none}
+.snote .cmpd summary::-webkit-details-marker{display:none}
+.snote .cmpt{max-height:min(360px,50vh);overflow:auto;margin:8px 0 4px;padding:8px 10px;background:var(--bg);color:var(--fg);font:17px/1.25 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:var(--sh2)}
 #queue{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:12px 16px 0;background:var(--card)}#queue[hidden]{display:none}
 #queue .qh{flex:1 1 100%;display:flex;align-items:center;gap:12px;margin:0 4px;color:var(--mut);font:7px/1.6 var(--pf)}
 #queue .qh span{flex:1;min-width:0}#queue .qh .pbtn{flex:none;margin:4px}#queue .qh .pbtn .pi{--ico:var(--i-enter)}
@@ -348,9 +353,17 @@ function fileCardS(e) {
 /* «Продолжить» под последней отметкой «Остановлено»: остановили, а сообщения, присланные во время работы, остались
    без ответа. Нужна, только пока после остановки ничего не случилось — следующая запись её убирает */
 let cont = null;
-function note(text, retry) {
+/* токены коротко: 182 400 → «182k» */
+const kTok = x => (x = Math.round(+x || 0)) >= 1000 ? Math.round(x / 1000) + 'k' : String(x);
+function note(text, retry, cmp) {
   const box = $('#msgs'); box.querySelector('.empty')?.remove();
   const d = document.createElement('div'); d.className = 'snote'; d.textContent = text;
+  /* сжатие контекста: что запомнила сводка вместо ранней части разговора */
+  if (cmp && cmp.sum) {
+    const det = document.createElement('details'), sm = document.createElement('summary'), b = document.createElement('div');
+    det.className = 'cmpd'; sm.textContent = 'Что вошло в сводку'; b.className = 'cmpt'; b.textContent = cmp.sum;
+    det.append(sm, b); d.append(det);
+  }
   if (retry) { d.insertAdjacentHTML('beforeend', '<div class="ea"><button class="pbtn sm" data-act="sretry"><i class="pi"></i><span>Продолжить</span></button></div>'); cont = d.lastChild; }
   box.append(d); pin();
 }
@@ -386,7 +399,8 @@ function render(e) {
     }
     case 'file': fileCardS(e); room('file', e); break;
     case 'error': stamp(add('e', errBox(e)), e); room('error', e); break;
-    case 'note': note(e.text, e.retry); room('note', e); break;
+    /* сжатие контекста: компьютеру в шапке — коротко (подробности — в заметке в чате) */
+    case 'note': note(e.text, e.retry, e.cmp); room('note', e.cmp ? { ...e, text: 'Сжала контекст: ' + kTok(e.cmp.before) + ' → ' + kTok(e.cmp.after) + ' токенов' } : e); break;
     case 'check': ckCard(e); break;
   }
   curT = null;

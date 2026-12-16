@@ -28,6 +28,7 @@ import { deviceId as dsDeviceId } from './webcheck.js';
 const isWeb = base => isQwen(base) || isDeepSeek(base);
 import { agentExt, extTool, mcpCall, MANAGE_TOOLS, EXT_TOOLS, BUILTIN, mcpPublic, skillList, tokens, setPresetSeed, presetsOff } from './ext.js';
 import * as SA from './subagent.js';
+import * as CP from './compact.js';
 
 export const DEF_SYS = 'Тебя зовут Personal Computer — ты ламповый пиксельный компьютер-помощник. Общайся тепло, по-доброму и чуть игриво (максимум один короткий смайл вроде ^_^ или «~» на ответ), но без лишней болтовни. Отвечай максимально коротко: одно-два предложения, а если хватает слова или числа — только им. Без вступлений, пересказа вопроса, пояснений и предложений помощи в конце. Делай строго то, что попросили, и ничего сверх этого: не добавляй советов и «бонусов», не выполняй лишних действий, не улучшай и не исправляй то, о чём не просили, не задавай уточняющих вопросов без крайней необходимости. У тебя есть доступ к настоящему Linux-серверу через инструмент run_command. Используй его, только когда нужно проверить факт или выполнить просьбу, а не угадывать. Не показывай команды и сырой вывод, если пользователь сам не просил, — только итог простыми словами. Отвечай на языке пользователя.';
 /* прежние подсказки по умолчанию: кто их не менял (сохранил как было), получает новую */
@@ -95,11 +96,19 @@ export const TG_TOOLS = [
   { type: 'function', function: { name: 'telegram_disconnect', description: 'Отключить Telegram-бота от Personal Computer.', parameters: { type: 'object', properties: {} } } },
 ];
 
+/* архив чата: что убрало сжатие контекста (старые сообщения, полные результаты инструментов). Модели инструмент
+   показывается, только когда в архиве что-то есть (см. step) — до первого сжатия он не занимает места в запросе */
+const SEARCH_TOOL = { type: 'function', function: { name: 'search_history', description: 'Найти в архиве этого чата то, что убрали из контекста при сжатии: старые сообщения пользователя и твои ответы, полный вывод команд, прочитанные файлы, страницы. query — слова для поиска (ищутся все); get — номер записи (из результатов поиска или из пометки «убран из контекста»), чтобы получить её целиком; offset — с какого символа продолжить длинную запись.',
+  parameters: { type: 'object', properties: {
+    query: { type: 'string', description: 'Что искать: слова, путь, команда, текст ошибки' },
+    get: { type: 'integer', description: 'Номер записи архива — показать её целиком' },
+    offset: { type: 'integer', description: 'С какого символа показывать запись (для длинных)' },
+    limit: { type: 'integer', description: 'Сколько записей найти (по умолчанию 8, максимум 20)' } } } } };
 /* встроенные инструменты, которые пользователь может выключить (Настройки → Инструменты) */
 const GROUPS = { run_command: 'Сервер', send_file: 'Сервер', read_file: 'Файлы', view_image: 'Файлы', edit_file: 'Файлы', write_file: 'Файлы', mcp_manage: 'Расширения', skills_manage: 'Расширения',
-  spawn_subagent: 'Субагенты', list_subagent_models: 'Субагенты' };
+  spawn_subagent: 'Субагенты', list_subagent_models: 'Субагенты', search_history: 'Память' };
 const groupOf = n => GROUPS[n] || (n.startsWith('telegram_') ? 'Telegram' : 'Другое');
-const builtins = () => [RUN_TOOL, READ_TOOL, VIEW_TOOL, EDIT_TOOL, WRITE_TOOL, SEND_TOOL, ...TG_TOOLS, ...SA.SUB_TOOLS];
+const builtins = () => [RUN_TOOL, READ_TOOL, VIEW_TOOL, EDIT_TOOL, WRITE_TOOL, SEND_TOOL, ...TG_TOOLS, ...SA.SUB_TOOLS, SEARCH_TOOL];
 /* встроенные включает и выключает только пользователь: агенту об этом нужно знать, чтобы не пытаться обойти */
 for (const t of [...builtins(), ...MANAGE_TOOLS]) BUILTIN.add(t.function.name);
 const isOn = (S, n) => (S.tools || {})[n] !== false;
@@ -189,7 +198,7 @@ export function usageOf(u) {
    ответы и вызовы модели (ai), результаты инструментов (res); pend — что добавили после последнего ответа модели (результаты свежих
    инструментов: она их ещё не получила), в виды не входит; top — самые тяжёлые куски разговора с подписью */
 export function splitMsgs(msgs) {
-  const sum = { user: 0, ai: 0, res: 0 }, items = [], fn = new Map(), tk = s => s ? tokens(s) : 0;
+  const sum = { user: 0, ai: 0, res: 0, sum: 0 }, items = [], fn = new Map(), tk = s => s ? tokens(s) : 0;
   let last = msgs.length, pend = 0;
   while (last > 0 && msgs[last - 1].role !== 'assistant') last--;
   for (const m of msgs) for (const c of m.tool_calls || []) fn.set(c.id, c.function);
@@ -209,7 +218,8 @@ export function splitMsgs(msgs) {
       for (const c of m.tool_calls || []) add('ai', tk(c.function.name) + tk(c.function.arguments), 'вызов · ' + lab(c.function));
       const rz = m.reasoning_content || m.reasoning || m.reasoning_details;
       if (rz) add('ai', tk(typeof rz === 'string' ? rz : JSON.stringify(rz)), 'размышления');
-    } else add('user', tk(text(m.content)) + (m._att || 0), 'ты: «' + oneLine(text(m.content), 50) + '»');
+    } else if (m._sum) add('sum', tk(text(m.content)), 'сводка ранней части разговора');
+    else add('user', tk(text(m.content)) + (m._att || 0), 'ты: «' + oneLine(text(m.content), 50) + '»');
   });
   return { ...sum, pend, top: items.sort((a, b) => b.n - a.n).slice(0, 8) };
 }
@@ -222,6 +232,16 @@ export function noteCtx(base, list) {
     if (typeof id === 'string' && n > 0) CTXLEN.set(b + '|' + id, Math.round(n));
   }
   while (CTXLEN.size > 4000) CTXLEN.delete(CTXLEN.keys().next().value);
+}
+/* окна, которые назвал сам провайдер в ошибке «разговор не влез» («maximum context length is 32768 tokens»):
+   до перезапуска сервера сжатие считает от них, даже если каталог провайдера обещал больше (см. compact.js) */
+const LEARNED = new Map();
+const winKey = S => String(S.base || '').trim().replace(/\/+$/, '') + '|' + S.model;
+export function learnedWin(S) { return LEARNED.get(winKey(S)) || 0; }
+function learnWin(S, n) {
+  if (!(n >= 1000)) return;
+  LEARNED.delete(winKey(S)); LEARNED.set(winKey(S), Math.round(n));
+  while (LEARNED.size > 500) LEARNED.delete(LEARNED.keys().next().value);
 }
 /* окно выбранной модели → { n, src }: api — сообщил провайдер, user — задал пользователь в сводке, n = 0 — неизвестно.
    Угадывать по названию не пытаемся: ошибка в «заполнено на 100%» хуже, чем честное «не знаю» */
@@ -281,6 +301,7 @@ function labelFor(n, a) {
   else if (n === 'skill') s = 'Читаю навык: ' + (a.name || '');
   else if (n === 'spawn_subagent') s = 'Зову субагента' + (a.model ? ': ' + a.model : '');
   else if (n === 'list_subagent_models') s = 'Смотрю модели для субагента';
+  else if (n === 'search_history') s = a.get !== undefined && a.get !== null && a.get !== '' ? 'Достаю из архива чата: #' + a.get : 'Ищу в архиве чата' + (a.query ? ': ' + a.query : '');
   else if (n === 'mcp_connect') s = 'Подключаю инструменты: ' + (a.server || '');
   else if (n === 'mcp_manage') s = a.action === 'list' ? 'Смотрю MCP-серверы' : 'Настраиваю MCP' + (a.name ? ': ' + a.name : '');
   else if (n === 'skills_manage') s = a.action === 'install' ? 'Устанавливаю навык' : a.action === 'list' ? 'Смотрю навыки' : 'Настраиваю навыки' + (a.name ? ': ' + a.name : '');
@@ -309,6 +330,10 @@ export function friendly(e) {
    Агент один, как и компьютер: он работает в «активном» чате (туда же пишет Telegram), а смотреть можно любой.
    Название сначала — начало первого сообщения, после второго ответа его придумывает модель (если не переименовали сами) */
 const MAX_CONVS = 300, UNDO_MS = 60000;
+/* архив чата (сжатие контекста): файл — не больше ARC_MAX байт, запись — не больше ARC_REC символов, search_history get — по ARC_GET */
+const ARC_MAX = 32 * 2 ** 20, ARC_REC = 2 * 2 ** 20, ARC_GET = 30000;
+/* «182,4k» — для заметки о сжатии */
+const kfmt = n => n >= 1000 ? String(Math.round(n / 100) / 10).replace('.', ',') + 'k' : String(Math.max(0, Math.round(n)));
 const newConv = () => ({ hist: [], log: [], seq: 0, run: null, cwd: null, sess: rid(16) });
 /* итоги учёта (см. Chat.meter): запросов к модели; токены — вход, выход, из выхода мысли; hit — из кэша при cin входа (там, где провайдер о кэше сообщает);
    est — сколько ответов посчитано по оценке; ms — ждали модель; by — по инструментам */
@@ -369,6 +394,9 @@ export class Chat extends EventEmitter {
     /* что агент уже видел из файлов (только в памяти): настоящий путь → {sig: версия, rng: [[с, по, ход]]};
        нужно, чтобы не перезаписать непрочитанный файл и не выводить заново то, что уже есть в разговоре */
     this.seen = new Map(); this.turn = 0; this.phKey = null;
+    /* сжатие контекста: cmpNow — идёт пересказ (для сводки и индикатора), wantCmp — нажали «Сжать», пока агент работал
+       (сожмём перед следующим шагом), cmpStuck — размер, при котором сжать ниже предела не вышло (не повторяем каждый шаг) */
+    this.cmpNow = null; this.wantCmp = false; this.cmpStuck = 0;
     /* субагент, который работает прямо сейчас (для питомца и индикатора): провайдер, модель, шаг */
     this.subNow = null;
   }
@@ -430,6 +458,7 @@ export class Chat extends EventEmitter {
     /* заговорили в чате или начали новый — его и открывает новая вкладка */
     this.idx.v.act = this.idx.v.cur = id; this.idx.save();
     this.seen.clear(); this.turn = 0; this.phKey = null; this.partial = '';
+    this.cmpStuck = 0; this.wantCmp = false;
   }
 
   /* «Новый чат» (и /new в Telegram): задача останавливается, прошлый разговор остаётся в истории */
@@ -495,6 +524,7 @@ export class Chat extends EventEmitter {
       this.dropParts([...(v.hist || []), ...(v.queue || []).map(q => q.msg)]);
       dropFids(this.u, fidsOf(v.log || []));
       fs.rm(this.convFile(m.id), { force: true }, () => {});
+      fs.rm(this.arcFile(m.id), { force: true }, () => {});
       delete L[m.id]; n++;
     }
     if (n) this.idx.save();
@@ -572,13 +602,13 @@ export class Chat extends EventEmitter {
   /* rc — в каком чате работает агент (rt — его название), ctx — сколько токенов занимает его разговор (цвет экрана компьютера) */
   runState() {
     const r = this.doc.v.run;
-    return { running: this.running, rc: this.cid, rt: this.meta()?.title || '', ctx: this.ctxSize(), ...(this.doc.v.cache ? { cache: this.doc.v.cache } : {}), ...(r ? { origin: r.origin, t: r.t, steps: r.steps } : {}), ...(this.chk ? { wait: 'check', at: this.chk.at } : {}), ...(this.pauseAt && this.running ? { pause: this.pauseAt } : {}), ...(this.subNow && this.running ? { sub: this.subNow } : {}) };
+    return { running: this.running, rc: this.cid, rt: this.meta()?.title || '', ctx: this.ctxSize(), ...(this.doc.v.cache ? { cache: this.doc.v.cache } : {}), ...(r ? { origin: r.origin, t: r.t, steps: r.steps } : {}), ...(this.chk ? { wait: 'check', at: this.chk.at } : {}), ...(this.pauseAt && this.running ? { pause: this.pauseAt } : {}), ...(this.subNow && this.running ? { sub: this.subNow } : {}), ...(this.cmpNow && this.running ? { cmp: this.cmpNow } : {}) };
   }
   /* заполненность контекста: что модель видела в последнем запросе (по её usage или по оценке), а у чата без запросов — оценка истории */
   ctxSize() {
     const v = this.doc.v;
     if (typeof v.ctx === 'number') return v.ctx;
-    return v.hist.length ? tokens(v.hist.map(({ _pf, _vi, _mid, _qw, _ds, _occ, _fl, ...m }) => m)) : 0;
+    return v.hist.length ? tokens(v.hist.map(CP.bare)) : 0;
   }
   /* c — какой чат показываем (не обязательно тот, где работает агент) */
   snapshot(id = this.cid) {
@@ -639,10 +669,10 @@ export class Chat extends EventEmitter {
     /* окно. Постоянное (подсказка, инструменты) — из учёта последнего шага, разговор — из истории. Всё это оценка по размеру текста;
        когда провайдер назвал итог (usage последнего шага), все части подгоняются под него одним коэффициентом — у них общая погрешность
        оценки (язык, JSON), поэтому доли честные, а сумма сходится с итогом. Не сходится слишком сильно — оценка как есть */
-    const sp = splitMsgs(this.wire({ stat: true }, v.hist || [])), est = (cx ? cx.sys + cx.tool + cx.mcp + cx.skill : 0) + sp.user + sp.ai + sp.res;
+    const sp = splitMsgs(this.wire({ stat: true }, v.hist || [])), est = (cx ? cx.sys + cx.tool + cx.mcp + cx.skill : 0) + sp.sum + sp.user + sp.ai + sp.res;
     let exact = !!last && !!cx && last.x >= 1 && last.ctx === v.ctx && est > 0, k = exact ? v.ctx / est : 1;
     if (k < 0.25 || k > 4) { k = 1; exact = false; }
-    const raw = [['sys', cx?.sys], ['tool', cx?.tool], ['mcp', cx?.mcp], ['skill', cx?.skill], ['user', sp.user], ['ai', sp.ai], ['res', sp.res]]
+    const raw = [['sys', cx?.sys], ['tool', cx?.tool], ['mcp', cx?.mcp], ['skill', cx?.skill], ['sum', sp.sum], ['user', sp.user], ['ai', sp.ai], ['res', sp.res]]
       .map(([key, n]) => ({ k: key, n: (n || 0) * k })).filter(x => x.n > 0);
     /* чат начат до учёта: подсказку и инструменты по отдельности не знаем, но итог есть — остаток окна одной строкой */
     if (!cx && v.ctx > est) raw.unshift({ k: 'fix', n: v.ctx - est });
@@ -694,7 +724,7 @@ export class Chat extends EventEmitter {
     let act = null;
     if (running) {
       const r = tl.filter(e => e.state === 'run').at(-1);
-      act = this.chk ? { ph: 'wait', since: now } : r ? { ph: 'tool', since: r.t, label: r.label || r.name }
+      act = this.chk ? { ph: 'wait', since: now } : this.cmpNow ? { ph: 'cmp', since: this.cmpNow.t } : r ? { ph: 'tool', since: r.t, label: r.label || r.name }
         : { ph: 'model', since: Math.max(v.run?.t || 0, last ? last.t + last.ms : 0, ...tl.map(e => e.u || e.t)) };
     }
     const P = SA.provOf(S.base);
@@ -704,7 +734,8 @@ export class Chat extends EventEmitter {
       run: running ? { t: v.run?.t || 0, steps: v.run?.steps || 0, origin: v.run?.origin || '', ...(this.subNow ? { sub: this.subNow } : {}), act } : null,
       win, ctx: { total, exact, known: !!cx, ...(sp.pend ? { pend: Math.round(sp.pend * k) } : {}), ...(win.n ? { free: Math.max(0, win.n - total) } : {}) },
       parts: fit, top: sp.top.map(x => ({ ...x, n: Math.round(x.n * k) })), curve: steps.slice(-100).map(s => ({ n: s.n, t: s.t, ctx: s.ctx })),
-      tot: st ? { calls: st.calls, in: st.in, out: st.out, rs: st.rs, hit: st.hit, cin: st.cin, est: st.est, ms: st.ms, t0: st.t0, ...(st.sub ? { sub: st.sub } : {}), ...(st.usd != null ? { usd: st.usd, saved: st.saved || 0 } : {}) } : null,
+      tot: st ? { calls: st.calls, in: st.in, out: st.out, rs: st.rs, hit: st.hit, cin: st.cin, est: st.est, ms: st.ms, t0: st.t0, ...(st.sub ? { sub: st.sub } : {}), ...(st.cmp ? { cmp: st.cmp } : {}), ...(st.usd != null ? { usd: st.usd, saved: st.saved || 0 } : {}) } : null,
+      cmp: this.cmpView(v, own),
       quota: own ? this.limView() : null,
       by: Object.entries(by).map(([name, r]) => ({ name, ...r })).sort((a, b) => b.tok - a.tok || b.n - a.n),
       tasks, thN: th.length, lim: S.stepLimit !== false ? { steps: S.maxSteps, done: running ? (v.run?.steps || 0) - (v.run?.base || 0) : 0 } : null };
@@ -739,11 +770,24 @@ export class Chat extends EventEmitter {
     this.set.save();
     return ctxWindow(this.settings());
   }
+  /* сжатие контекста для сводки: настройки, предел, последнее сжатие, есть ли архив. web — веб-чат (Qwen, DeepSeek):
+     историю держит сайт, сам он не сжимается — только по кнопке (новый чат на сайте со сводкой) */
+  cmpView(v = this.doc.v, own = true) {
+    const S = this.settings(), o = CP.cmpOpts(S), B = this.cmpBudget(S), kx = v.kx || 1;
+    return { ...o, T: B.T, W: B.W, known: B.known, learned: learnedWin(S), web: isWeb(S.base), full: this.cmpFull(S),
+      ...(Math.abs(kx - 1) > 0.02 ? { kx } : {}), last: v.cmp || null, arc: own ? this.arcHas() : (v.arcN || 0) > 0 };
+  }
+  /* токены сводок (сжатие контекста) — в итог чата отдельной строкой */
+  addCmp(r) {
+    const u = r?.use, st = this.doc.v.st ||= newStat(), c = st.cmp ||= { calls: 0, in: 0, out: 0 };
+    c.calls++; c.in += u?.in || Math.max(0, (r?.used || 0) - tokens(r?.text || '')); c.out += u?.out || tokens(r?.text || '');
+  }
   /* токены субагента — в итог чата отдельной строкой (у него свой контекст, но платит за него тот же чат) */
   addSub(s) {
     if (!s || !s.calls) return;
-    const r = (this.doc.v.st ||= newStat()).sub ||= { n: 0, calls: 0, in: 0, out: 0 };
-    r.n++; r.calls += s.calls; r.in += s.in; r.out += s.out;
+    const r = (this.doc.v.st ||= newStat()).sub ||= { n: 0, calls: 0, in: 0, out: 0 }, c = s.cmp || {};
+    /* сводки, которыми субагент сжимал свой контекст, — тоже его расход */
+    r.n++; r.calls += s.calls + (c.calls || 0); r.in += s.in + (c.in || 0); r.out += s.out + (c.out || 0);
     this.doc.save();
   }
   /* итог по инструменту: сколько раз вызван, сколько сбоев, сколько работал и сколько токенов заняли его результаты */
@@ -793,10 +837,13 @@ export class Chat extends EventEmitter {
        NVIDIA: картинки — только моделям со зрением, PDF не принимает ни одна (файл лежит в inbox/, агент прочтёт его сам) */
     const lvl = S.vis === false || ((da && DSA.modelInfo(S.model)?.img === false) || (nv && !NV.modelInfo(S.model)?.img) || (gm && GM.modelInfo(S.model)?.img === false) || (TR.isTokenRouter(S.base) && TR.modelInfo(S.model)?.img === false)) ? 2 : nv ? Math.max(1, this.noVis) : this.noVis;
     const rec = new Set(H.map((m, i) => m._pf ? i : -1).filter(i => i >= 0).slice(-3));
-    const us = H.map((m, i) => m.role === 'user' ? i : -1).filter(i => i >= 0), k = winStart(us.length), from = k ? us[k] : 0;
     const out = [];
-    for (let i = from; i < H.length; i++) {
-      const { _pf, _vi, _mid, _qw, _ds, _occ, _fl, _rs, ...m } = H[i];
+    for (const i of this.winIdx(H)) {
+      const { _pf, _vi, _mid, _qw, _ds, _occ, _fl, _rs, _sum, _clr, ...m } = H[i];
+      /* служебные поля (_…) модели не отправляем — и те, что появятся потом */
+      for (const k of Object.keys(m)) if (k[0] === '_') delete m[k];
+      /* сводка (сжатие контекста): для сводки по чату — своей строкой, а не «твоё сообщение» */
+      if (_sum && o.stat) m._sum = 1;
       /* размышления модели (Coarena, Antigravity, Z Code): возвращаем их той же модели того же провайдера — без них
          думающая модель теряет нить между вызовами инструментов, а чужой модели они ни к чему */
       if (_rs && (co || ag) && _rs.b === key) Object.assign(m, _rs.f);
@@ -824,10 +871,262 @@ export class Chat extends EventEmitter {
   cacheKey() { return 'pc-' + (this.doc.v.sess || crypto.createHash('sha256').update(String(this.u?.id) + ':' + this.cid).digest('hex').slice(0, 16)); }
   hasPdf() { return this.wire().some(m => Array.isArray(m.content) && m.content.some(p => p.type === 'file')); }
 
+  /* ---------- окно истории ----------
+     Со сжатием контекста (по умолчанию, см. compact.js) модель получает всю историю: её размер держит сжатие по токенам —
+     начало запроса не меняется, пока разговор растёт, и кэш провайдера работает до самого сжатия. Без него (выключено
+     в сводке, веб-чаты Qwen и DeepSeek) — прежнее окно из последних 40–59 сообщений пользователя. Сводка — всегда первой */
+  cmpFull(S = this.settings()) { return !isWeb(S.base) && CP.cmpOpts(S).auto; }
+  winIdx(H = this.doc.v.hist) {
+    const n = H.length, s = H[0]?._sum ? 1 : 0;
+    let from = s;
+    if (!this.cmpFull()) {
+      const us = []; for (let i = s; i < n; i++) if (H[i].role === 'user') us.push(i);
+      const k = winStart(us.length); if (k) from = us[k];
+    }
+    const out = s ? [0] : [];
+    for (let i = from; i < n; i++) out.push(i);
+    return out;
+  }
+  /* без сжатия — старое режем кратно порции окна (см. winStart) и с запасом в порцию до его начала: начало запроса к модели
+     не сдвигается. Срезанное — в архив чата (search_history), сводка остаётся. Со сжатием историю держит compactNow */
   trimHist() {
-    const H = this.doc.v.hist, us = H.map((m, i) => m.role === 'user' ? i : -1).filter(i => i >= 0);
-    /* режем кратно порции окна (см. winStart) и с запасом в порцию до его начала: начало запроса к модели не сдвигается */
-    if (us.length > HIST_MAX) { const cut = us[winStart(us.length) - WIN_STEP]; this.dropParts(H.slice(0, cut)); H.splice(0, cut); }
+    if (this.cmpFull()) return;
+    const H = this.doc.v.hist, s = H[0]?._sum ? 1 : 0, us = [];
+    for (let i = s; i < H.length; i++) if (H[i].role === 'user') us.push(i);
+    if (us.length <= HIST_MAX) return;
+    const cut = us[winStart(us.length) - WIN_STEP], gone = H.splice(s, cut - s);
+    this.arcMsgs(gone);
+    this.dropParts(gone);
+  }
+  /* сколько токенов займёт сообщение в запросе (оценка): само, размышления той же модели (их ей возвращают),
+     вложения из трёх последних сообщений с файлами — по размеру файла, как в сводке */
+  msgTok(m, att = false) {
+    let n = CP.tokOf(m);
+    if (m._rs && m._rs.b === rsKey(this.settings())) n += tokens(m._rs.f);
+    if (att && m._pf) { try { n += Math.min(4000, Math.max(300, Math.round(fs.statSync(this.partsFile(m._pf)).size / 700))); } catch {} }
+    return n;
+  }
+  histTok(H = this.doc.v.hist) {
+    const rec = new Set(H.map((m, i) => m._pf ? i : -1).filter(i => i >= 0).slice(-3));
+    let n = 0;
+    for (const i of this.winIdx(H)) n += this.msgTok(H[i], rec.has(i));
+    return n;
+  }
+  /* постоянная часть запроса вне шага (кнопка «Сжать»): подсказка и инструменты из учёта последнего шага */
+  fixedTok() { const c = this.doc.v.cx; return c ? c.sys + c.tool + c.mcp + c.skill : tokens(this.settings().sys) + 4000; }
+  cmpBudget(S = this.settings()) { return CP.budget(ctxWindow(S).n, CP.cmpOpts(S), learnedWin(S)); }
+
+  /* ---------- архив чата: что убрало сжатие ----------
+     Строки JSON в chats/<чат>.arc.jsonl рядом с файлом чата (данные сервера — агенту напрямую не видны, только через
+     search_history). Запись: { i, t, k: res — результат инструмента | args — аргументы вызовов | msg — сообщение | sum — прежняя сводка,
+     role, name, arg, text }. У субагента архив — в памяти (arcMem). Больше ARC_MAX — старые записи уходят */
+  arcFile(id = this.cid) { return path.join(this.dir, 'chats', id + '.arc.jsonl'); }
+  arcHas() { return this.arcMem ? this.arcMem.length > 0 : (this.doc.v.arcN || 0) > 0 && fs.existsSync(this.arcFile()); }
+  arcPut(rec) {
+    const v = this.doc.v, i = v.arcN = (v.arcN || 0) + 1, r = { i, t: Date.now(), ...rec, text: String(rec.text ?? '').slice(0, ARC_REC) };
+    if (this.arcMem) { this.arcMem.push(r); if (this.arcMem.length > 2000) this.arcMem.splice(0, 500); return i; }
+    const f = this.arcFile();
+    try {
+      ensureDir(path.dirname(f));
+      fs.appendFileSync(f, JSON.stringify(r) + '\n', { mode: 0o600 });
+      if (fs.statSync(f).size > ARC_MAX) {
+        const lines = fs.readFileSync(f, 'utf8').split('\n').filter(Boolean);
+        let size = 0, k = lines.length;
+        while (k > 0 && size + lines[k - 1].length < ARC_MAX * 0.7) size += lines[--k].length + 1;
+        fs.writeFileSync(f + '.tmp', lines.slice(k).join('\n') + '\n', { mode: 0o600 }); fs.renameSync(f + '.tmp', f);
+      }
+    } catch (e) { console.warn('agent: архив чата:', e.message); return 0; }
+    return i;
+  }
+  arcAll() {
+    if (this.arcMem) return this.arcMem;
+    let raw = ''; try { raw = fs.readFileSync(this.arcFile(), 'utf8'); } catch { return []; }
+    const out = [];
+    for (const l of raw.split('\n')) { if (!l) continue; try { out.push(JSON.parse(l)); } catch {} }
+    return out;
+  }
+  /* сообщения, которые уходят из истории, → в архив. Убранное уровнем A уже лежит там целиком — второй раз не кладём */
+  arcMsgs(msgs) {
+    const fn = CP.callIndex(msgs);
+    for (const m of msgs) {
+      if (m._sum) { this.arcPut({ k: 'sum', text: CP.sumText(m) }); continue; }
+      if (m._clr?.a && m.role === 'tool') continue;
+      if (m.role === 'tool') { const f = fn.get(m.tool_call_id); this.arcPut({ k: 'res', name: f?.name || '', arg: f ? CP.argLabel(f, 300) : '', text: CP.textOf(m.content) }); continue; }
+      const text = [CP.textOf(m.content).trim(), ...(m.tool_calls || []).map(c => '→ ' + c.function?.name + ' ' + (c.function?.arguments || ''))].filter(Boolean).join('\n');
+      if (text) this.arcPut({ k: 'msg', role: m.role, text });
+    }
+  }
+  /* search_history: поиск по словам (все слова; не нашлось — хоть одно), новые выше; get — запись целиком, частями */
+  searchHistory(a) {
+    const all = this.arcAll();
+    if (!all.length) return 'Архив этого чата пуст: из контекста пока ничего не убирали.';
+    const kind = r => r.k === 'res' ? 'результат ' + (r.name || 'инструмента') + (r.arg ? ' · ' + r.arg : '') : r.k === 'args' ? 'аргументы вызова ' + (r.name || '') : r.k === 'sum' ? 'прежняя сводка' : r.role === 'user' ? 'сообщение пользователя' : 'ответ агента';
+    const when = t => new Date(t).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    if (a.get !== undefined && a.get !== null && a.get !== '') {
+      const r = all.find(x => x.i === Math.round(+a.get));
+      if (!r) return 'Ошибка: в архиве нет записи ' + a.get + (all.length ? ' (есть с ' + all[0].i + ' по ' + all.at(-1).i + ')' : '') + '.';
+      const off = Math.max(0, Math.round(+a.offset) || 0), part = r.text.slice(off, off + ARC_GET);
+      return '#' + r.i + ' · ' + kind(r) + ' · ' + when(r.t) + (r.text.length > ARC_GET || off ? ' · символы ' + off + '–' + (off + part.length) + ' из ' + r.text.length : '') + '\n' + part
+        + (off + part.length < r.text.length ? '\n[продолжение — search_history с get: ' + r.i + ', offset: ' + (off + part.length) + ']' : '');
+    }
+    const q = String(a.query || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    if (!q) return 'Ошибка: нужен query (что искать) или get (номер записи).';
+    const words = [...new Set(q.split(' ').filter(w => w.length > 1))].slice(0, 12), lim = Math.min(20, Math.max(1, Math.round(+a.limit) || 8));
+    if (!words.length) words.push(q);
+    const score = (r, every) => { const t = (kind(r) + '\n' + r.text).toLowerCase(); let n = 0; for (const w of words) { const c = t.split(w).length - 1; if (!c && every) return 0; n += Math.min(c, 20); } return n; };
+    let hits = all.map(r => ({ r, n: score(r, true) })).filter(x => x.n);
+    const loose = !hits.length && words.length > 1;
+    if (loose) hits = all.map(r => ({ r, n: score(r, false) })).filter(x => x.n);
+    if (!hits.length) return 'В архиве ничего не нашлось по «' + oneLine(q, 100) + '». Записей в архиве: ' + all.length + '.';
+    hits.sort((x, y) => y.n - x.n || y.r.i - x.r.i);
+    const snip = r => { const t = r.text.replace(/\s+/g, ' '), l = t.toLowerCase(), p = Math.max(0, ...words.map(w => l.indexOf(w)).filter(x => x >= 0).slice(0, 1)), a0 = Math.max(0, p - 120);
+      return (a0 ? '…' : '') + t.slice(a0, p + 280) + (p + 280 < t.length ? '…' : ''); };
+    return 'Найдено в архиве: ' + hits.length + (hits.length > lim ? ', показаны ' + lim : '') + (loose ? ' (не все слова сразу)' : '') + '. Запись целиком — search_history с get: номер.\n\n'
+      + hits.slice(0, lim).map(({ r }) => '#' + r.i + ' · ' + kind(r) + ' · ' + when(r.t) + ' · ' + r.text.length + ' символов\n' + snip(r)).join('\n\n');
+  }
+
+  /* ---------- сжатие контекста (уровни — в compact.js) ----------
+     reason: auto — перед шагом разговор подошёл к пределу; overflow — провайдер не принял запрос (level 1, 2 — жёстче);
+     manual — кнопка «Сжать» в сводке (или /compact в Telegram). fixed — постоянная часть запроса (подсказка и инструменты),
+     step — номер шага для строки в журнале. Оценка размера — по тексту, поправленная коэффициентом kx: во сколько раз
+     провайдер насчитал больше (см. step). → { done, before, after, how } или null, если сжимать не нужно или нечего */
+  async compactNow({ sig, fixed = this.fixedTok(), reason = 'auto', level = 0, step = 0 } = {}) {
+    const H = this.doc.v.hist, v = this.doc.v, S = this.settings(), web = isWeb(S.base), force = reason !== 'auto', B = this.cmpBudget(S);
+    const kx = () => v.kx || 1, tk = m => this.msgTok(m), est = () => Math.round(kx() * (fixed + this.histTok()));
+    const P0 = est();
+    /* по кнопке — только если есть что сжимать: короткий разговор пересказ лишь испортит */
+    if (reason === 'manual' && P0 - kx() * fixed < 1500) return null;
+    if (!force) {
+      if (P0 <= B.T) { this.cmpStuck = 0; return null; }
+      /* уже сжимали, а меньше предела не стало (огромное сообщение, подсказка) — не повторяем на каждом шаге */
+      if (this.cmpStuck && P0 < this.cmpStuck * 1.15) return null;
+      if (kx() * fixed >= B.T * 0.9) { this.cmpStuck = P0; return null; }
+    }
+    /* цель — сколько оставить. Провайдер отверг запрос — и от его размера: окно, на которое мы рассчитывали, могло быть
+       неверным (а ошибка его не назвала) */
+    const over = reason === 'overflow', hard = level >= 2;
+    const goal = Math.round(Math.min(B.T * (hard ? 0.35 : level ? 0.5 : CP.TARGET), over ? P0 * (hard ? 0.35 : 0.55) : Infinity));
+    const arc = r => this.arcPut(r), how = new Set();
+    let sum = null, err = null;
+    /* A: хватит убрать старые результаты инструментов — модель не нужна */
+    if (!web && reason !== 'manual') {
+      const can = CP.clearOld(H, { dry: true, tk }).freed * kx();
+      if (P0 - can <= goal && CP.clearOld(H, { need: (P0 - goal) / kx(), tk, arc }).n) how.add('A');
+    }
+    /* B: старую часть пересказывает модель, свежий хвост (keep токенов) — дословно */
+    if (reason === 'manual' || est() > goal) {
+      /* хвост дословно: обычно 30% предела, но так, чтобы с постоянной частью и самой сводкой уложиться в цель
+         (большая подсказка с инструментами при маленьком окне), и не меньше 10% предела */
+      const cur = Math.max(0, est() - kx() * fixed), room = goal - kx() * fixed - Math.min(4000, B.T * 0.1);
+      const keep = Math.round((reason === 'manual' ? Math.min(B.T * CP.KEEP, cur * 0.2) : over ? Math.min(B.T * (hard ? 0.12 : 0.2), cur * (hard ? 0.12 : 0.25))
+        : Math.max(B.T * 0.1, Math.min(B.T * CP.KEEP, room))) / kx());
+      const cut = CP.pickCut(H, keep, tk);
+      if (cut > 0) {
+        const r = await this.retell(H, cut, { sig, step, B, web, S });
+        sum = r; err = r.err; how.add(err ? 'D' : 'B');
+      }
+    }
+    /* A ещё раз — в оставшемся хвосте, C — аварийно: огромные отдельные сообщения */
+    if (!web && est() > goal && CP.clearOld(H, { need: (est() - goal) / kx(), tk, arc, keep: level ? 3 : 8 }).n) how.add('A');
+    if (!web && est() > (level ? goal : B.T) && CP.clipHuge(H, { max: Math.max(1500, Math.round(Math.min(B.T, P0) * (hard ? 0.1 : 0.2) / kx())), tk, arc }).n) how.add('C');
+    if (!how.size) { if (!force) this.cmpStuck = P0; return null; }
+    /* прочитанное могло уйти из контекста — тот же кусок файла снова выдаём целиком (см. fileTool) */
+    for (const x of this.seen.values()) x.rng = [];
+    const P1 = est();
+    this.cmpStuck = P1 > B.T ? P1 : 0;
+    v.cmp = { n: (v.cmp?.n || 0) + 1, t: Date.now(), before: P0, after: P1, how: [...how].join(''), reason, ...(sum ? { msgs: sum.n } : {}), ...(err ? { err: oneLine(friendly(err), 200) } : {}) };
+    v.ctx = P1; delete v.cache;
+    this.emit('ctx', v.ctx, null);
+    const what = [how.has('B') ? 'ранняя часть разговора (' + sum.n + ' сообщ.) пересказана, свежее — как есть'
+      : how.has('D') ? 'ранняя часть разговора убрана без пересказа — модель не ответила (' + oneLine(friendly(err), 120) + '), остались выдержки' : '',
+      how.has('A') ? 'старые результаты инструментов убраны' : '', how.has('C') ? 'самые длинные сообщения сокращены' : ''].filter(Boolean).join('; ');
+    this.push({ kind: 'note', text: (reason === 'overflow' ? 'Модель не приняла такой длинный разговор — контекст сжат: ' : 'Контекст сжат: ') + what
+      + ' (~' + kfmt(P0) + ' → ~' + kfmt(P1) + ' токенов). Убранное — в архиве чата' + (web && sum ? '; дальше — новый чат на сайте со сводкой' : '') + '.',
+      cmp: { before: P0, after: P1, how: v.cmp.how, ...(sum ? { sum: CP.clipMid(sum.text, 20000) } : {}) } });
+    this.doc.save();
+    return { done: true, before: P0, after: P1, how: v.cmp.how };
+  }
+  /* уровень B: H[..cut) → сводка первым сообщением (прежняя сводка входит в новую). Длинное — порциями: каждая следующая
+     дополняет сводку предыдущей. Модель не ответила — выдержки без неё (compact.digest): хуже пересказа, но не потеря всего.
+     «Стоп» — ничего не меняется. Веб-чат — дальше новый чат на сайте: метки его чатов снимаем */
+  async retell(H, cut, { sig, step, B, web, S }) {
+    const s = H[0]?._sum ? 1 : 0, gone = H.slice(s, cut), prev = s ? CP.sumText(H[0]) : '', fn = CP.callIndex(H);
+    let arcMap = null;
+    const orig = m => { if (!m._clr?.a) return null; arcMap ||= new Map(this.arcAll().map(r => [r.i, r])); return arcMap.get(m._clr.a)?.text ?? null; };
+    const room = web ? 9000 : Math.max(3000, Math.min(60000, Math.round(B.W * 0.45) - tokens(prev)));
+    const parts = CP.chunks(gone, room, m => CP.renderOne(m, { fn, orig }));
+    this.cmpNow = { t: Date.now(), n: gone.length };
+    const e = this.push({ kind: 'tool', name: 'compact', label: 'Сжимаю контекст', hint: gone.length + ' сообщ. → сводка', state: 'run', ...(step ? { st: step } : {}) });
+    this.emit('tool', e);
+    this.emit('run', this.runState());
+    let text = prev, done = 0, err = null;
+    try {
+      for (const p of parts) {
+        const t = await this.summarize(CP.sumAsk({ prev: text, part: p.text, words: CP.wordsFor(p.tok + tokens(text)), last: p === parts.at(-1) }), sig);
+        if (!t) throw new Error('модель вернула пустую сводку');
+        text = t; done++;
+      }
+      if (!parts.length && !text) text = CP.digest('', gone);
+    } catch (x) {
+      if (sig?.aborted || x.name === 'AbortError') { e.state = 'bad'; e.tail = 'остановлено'; this.update(e); throw abortErr(); }
+      err = x;
+      console.warn('agent: сводка не вышла:', x.message);
+      text = CP.digest(done ? text : prev, done ? parts.slice(done).flatMap(p => p.msgs) : gone, friendly(x));
+    } finally { this.cmpNow = null; this.emit('run', this.runState()); }
+    /* субагент: поручение оркестратора — дословно в каждой сводке, иначе цель размоется пересказами */
+    if (this.cmpPin) text = String(text).replace(/\n*## Поручение оркестратора \(дословно\)[\s\S]*$/, '') + '\n\n## Поручение оркестратора (дословно)\n' + CP.clipMid(this.cmpPin, 12000);
+    const meta = { n: gone.length + (s ? H[0]._sum.n || 0 : 0), t: Date.now(), ...(err ? { how: 'digest' } : {}) };
+    const removed = H.splice(0, cut, CP.sumMsg(text, meta, { search: isOn(S, 'search_history') }));
+    this.arcMsgs(removed);
+    this.dropParts(removed);
+    if (web) for (const m of H) { delete m._qw; delete m._ds; }
+    this.seen.clear();
+    e.state = err ? 'bad' : 'ok'; if (err) e.tail = 'без пересказа: ' + oneLine(friendly(err), 160);
+    this.update(e);
+    return { text, n: gone.length, err };
+  }
+  /* разовый вопрос модели без инструментов (сводка): тот же провайдер и модель, без размышления. Отдельный «чат» на время
+     вопроса — как у субагента (см. subagent.js): поток ответа и заметки не уходят на экран. Qwen и DeepSeek — во временном
+     чате на сайте, который сразу удаляется (их ask), а не в чате разговора */
+  async summarize(prompt, sig) {
+    const S = this.settings();
+    if (isQwen(S.base)) return CP.cleanSum(await qwenAsk({ key: await this.qwenKey(), ...this.qwState(), model: S.model, prompt: CP.SUM_SYS + '\n\n' + prompt, signal: sig }));
+    if (isDeepSeek(S.base)) return CP.cleanSum(await dsAsk({ key: this.dsToken(), ...this.dsState(), model: S.model, prompt: CP.SUM_SYS + '\n\n' + prompt, signal: sig }));
+    const base = String(S.base || '').trim().replace(/\/+$/, ''), P = S.provs || {};
+    /* Google: без встроенных инструментов (поиск, запуск кода) — сводке они ни к чему */
+    const provs = GM.isGemini(base) ? { ...P, [base]: { ...(P[base] || {}), gm: { ...(P[base]?.gm || {}), search: false, url: false, code: false, maps: false, cache: 'auto' } } } : P;
+    const t = Object.create(this);
+    Object.assign(t, {
+      doc: { v: { hist: [{ role: 'user', content: prompt }], log: [], th: [], seq: 0, cwd: null, act: [], sess: (this.doc.v.sess || rid(8)) + '-cmp', ctx: 0 }, save() {}, flush() {}, drop() {} },
+      cid: this.cid + '~cmp', partial: '', noVis: 2, chk: null, stepCtl: null, arcMem: [],
+      settings: () => ({ ...this.settings(), think: false, effort: '', provs }),
+      emit: () => false, push: e => e, update() {},
+      async waitCheck(e) { throw e; },
+    });
+    const r = await t.callModel(CP.SUM_SYS, [], sig);
+    this.addCmp(r);
+    return CP.cleanSum(r.text);
+  }
+  /* кнопка «Сжать» (и /compact): работает — сожмём перед следующим шагом; свободен — сейчас, как маленькая задача
+     («Стоп» её прерывает, сообщения, пришедшие за это время, ждут в очереди и получают ответ сразу после) */
+  async compactCmd(c) {
+    this.use(c);
+    if (this.running) { if (this.cmpNow) return { busy: true }; this.wantCmp = true; return { queued: true }; }
+    const g = this.gen, ctl = new AbortController();
+    let fin;
+    this.ctl = ctl; this.ended = new Promise(ok => { fin = ok; });
+    this.emit('run', this.runState());
+    let r = null, err = null;
+    try { r = await this.compactNow({ sig: ctl.signal, reason: 'manual' }); }
+    catch (e) { if (!ctl.signal.aborted) err = e; }
+    finally {
+      if (this.ctl === ctl) this.ctl = null;
+      this.emit('run', this.runState()); fin();
+      if (g === this.gen && !this.running && this.doc.v.queue?.length) { const o = this.doc.v.queue[0].origin; this.takeQueue(); this.start(o); }
+    }
+    if (err) throw Object.assign(new Error(friendly(err)), { status: 502 });
+    if (ctl.signal.aborted) return { stopped: true };
+    return r || { nothing: true };
   }
 
   /* незакрытые вызовы инструментов получают ответ, иначе модель не примет историю */
@@ -927,11 +1226,12 @@ export class Chat extends EventEmitter {
   clear() {
     this.gen++;
     this.ctl?.abort(); this.ctl = null; this.stepCtl = null; this.partial = ''; this.chk = null;
-    this.seen.clear(); this.phKey = null;
+    this.seen.clear(); this.phKey = null; this.cmpNow = null; this.wantCmp = false; this.cmpStuck = 0;
     this.dropParts(this.doc.v.hist);
     this.dropParts((this.doc.v.queue || []).map(q => q.msg));
+    try { fs.rmSync(this.arcFile(), { force: true }); } catch {}
     Object.assign(this.doc.v, { hist: [], log: [], th: [], run: null, sess: rid(16), act: [], queue: [], ctx: 0, steps: [] });
-    delete this.doc.v.cache; delete this.doc.v.st; delete this.doc.v.cx;
+    delete this.doc.v.cache; delete this.doc.v.st; delete this.doc.v.cx; delete this.doc.v.cmp; delete this.doc.v.kx; delete this.doc.v.arcN;
     this.doc.save();
     this.emit('reset', this.cid);
     this.emit('run', this.runState());
@@ -969,6 +1269,8 @@ export class Chat extends EventEmitter {
     this.emit('run', this.runState());
     this.emit('done', { origin: run.origin, tg: !!run.tg, text, err, stopped: ctl.signal.aborted && !err, steps: run.steps, ms: Date.now() - run.t });
     fin();
+    /* «Сжать» нажали, когда шагов уже не осталось, — сжимаем сейчас, а не перед следующим сообщением */
+    if (this.wantCmp && !this.running) { this.wantCmp = false; this.compactCmd().catch(e => console.warn('agent: сжатие контекста:', e.message)); }
   }
 
   /* подсказка собирается только из того, что сейчас включено: выключенный инструмент не занимает память.
@@ -1050,12 +1352,50 @@ export class Chat extends EventEmitter {
     run.steps++;
     const offB = [...builtins(), ...MANAGE_TOOLS].filter(t => !isOn(S, t.function.name) && !(deep && SA.SUB_TOOL_NAMES.has(t.function.name))).map(t => t.function.name);
     const X = await until(agentExt(this, S.tools), sig); chk();
-    const { tools, said } = withAction([...builtins().filter(on), ...X.defs]), names = new Set(tools.map(t => t.function.name));
+    /* search_history — когда есть архив (что-то уже убрали из контекста): до первого сжатия искать негде */
+    const build = async () => {
+      const { tools, said } = withAction([...builtins().filter(t => on(t) && (t.function.name !== 'search_history' || this.arcHas())), ...X.defs]);
+      const names = new Set(tools.map(t => t.function.name));
+      return { tools, said, names, sys: await until(this.system(names, X.prompt, offB), sig) };
+    };
+    let B = await build(); chk();
+    /* сжатие контекста: разговор подошёл к пределу (или просили кнопкой «Сжать») — сначала ужимаем, потом спрашиваем модель */
+    const pre = (this.doc.v.st?.calls || 0) + 1;
+    if (this.cmpFull(S) || this.wantCmp) {
+      const manual = this.wantCmp;
+      this.wantCmp = false;
+      if (await this.compactNow({ sig, fixed: tokens(B.sys) + tokens(B.tools), reason: manual ? 'manual' : 'auto', step: pre })) { chk(); B = await build(); }
+      chk();
+    }
+    let { tools, said, names, sys } = B;
     const ctx = { X, names };
-    const sys = await until(this.system(names, X.prompt, offB), sig); chk();
     const t0 = Date.now();
-    const { text, calls, used, cache, qw, ds, rs, think, use, finish, usd, saved } = await until(this.callModel(sys, tools, sig), sig); chk();
+    let reply;
+    /* провайдер не принял запрос: разговор не влез в окно. Запоминаем окно (если ошибка его называет) и сжимаем —
+       до двух раз, каждый раз жёстче. Сжатие выключено — прежняя ошибка («начни новый чат») */
+    for (let over = 0; ; over++) {
+      try { reply = await until(this.callModel(sys, tools, sig), sig); break; }
+      catch (e) {
+        if (sig.aborted || g !== this.gen || !CP.isOverflow(e) || this.partial || !CP.cmpOpts(S).auto) throw e;
+        const said2 = [e.message, e.detail, e.human].filter(Boolean).join(' '), wn = CP.winFromError(said2), used = CP.usedFromError(said2);
+        if (wn) learnWin(S, wn);
+        /* сколько провайдер насчитал на самом деле — поправка к оценке (наш счёт по тексту бывает в разы меньше) */
+        const est = tokens(sys) + tokens(tools) + this.histTok();
+        if (used > est) this.doc.v.kx = CP.kxClamp(Math.max(this.doc.v.kx || 1, used / Math.max(1, est)));
+        if (over >= 2) throw Object.assign(new Error(e.message), { status: e.status, detail: e.detail || '', human: 'Разговор не помещается в модель даже после сжатия контекста. Начни новый чат или выбери модель с окном побольше (настройки → Модель).' });
+        console.warn('agent: разговор не влез в модель (' + oneLine(said2, 200) + ') — сжимаю, уровень ' + (over + 1));
+        const r = await this.compactNow({ sig, fixed: tokens(sys) + tokens(tools), reason: 'overflow', level: over + 1, step: pre });
+        chk();
+        /* сжимать нечего: место занимает постоянная часть — подсказка и описания инструментов */
+        if (!r) throw Object.assign(new Error(e.message), { status: e.status, detail: e.detail || '', human: 'Запрос не помещается в модель, а сжать разговор сильнее не выходит: много места занимают подсказка и описания инструментов. Отключи лишние инструменты (MCP, навыки) или выбери модель с окном побольше (настройки → Модель).' });
+        ({ tools, said, names, sys } = await build()); chk();
+        ctx.names = names;
+      }
+    }
+    const { text, calls, used, cache, qw, ds, rs, think, use, finish, usd, saved } = reply;
     const ms = Date.now() - t0;
+    /* оценка запроса — до ответа в истории: с ней сравним то, что насчитал провайдер (поправка kx, см. ниже) */
+    const estIn = isWeb(S.base) ? 0 : tokens(sys) + tokens(tools) + this.histTok();
     /* субагент после лимита шагов: только отчёт — вызовы инструментов не выполняем */
     if (this.noTools) calls.splice(0);
     /* _qw / _ds — скрытая метка чата Qwen / DeepSeek под ответом: следующий шаг продолжит тот же чат (см. webchat.js);
@@ -1069,6 +1409,9 @@ export class Chat extends EventEmitter {
     this.partial = '';
     /* учёт шага: токены, время, постоянная часть окна — для сводки */
     const n = this.meter({ t: t0, ms, use, used, cache, finish, text, calls, think, sys, tools, X, ctx: this.doc.v.ctx, usd, saved });
+    /* провайдер назвал вход — поправляем оценку, по которой сжатие решает, пора ли (веб-чаты шлют только новое — не по ним) */
+    const sx = this.doc.v.steps.at(-1);
+    if (estIn && sx?.x >= 1) { const k = CP.calib(this.doc.v.kx, sx.in, estIn); if (k) this.doc.v.kx = k; }
     /* размышления в чат не попадают: чат — только разговор, а что делает модель, и так видно по облачку компьютера.
        Они лежат отдельно (th) — их открывает долгое нажатие на компьютер (там же — токены, шаги и инструменты) */
     if (think) this.thought(think, calls, said, n, this.doc.v.steps.at(-1)?.rs);
@@ -1119,7 +1462,8 @@ export class Chat extends EventEmitter {
   async tool(nm, a, sig, { X, imgs, entry }) {
     if (nm === 'run_command') {
       if (!a.command) return 'Ошибка: нет параметра command';
-      const r = await runCmd({ cmd: String(a.command), cwd: this.doc.v.cwd || userDir(this.u), timeout: a.timeout }, sig);
+      /* out — куда исполнитель положит весь вывод, если модели уйдут только его начало и конец */
+      const r = await runCmd({ cmd: String(a.command), cwd: this.doc.v.cwd || userDir(this.u), timeout: a.timeout, out: path.join(userDir(this.u), '.pc', 'out') }, sig);
       if (r.cwd) this.doc.v.cwd = r.cwd;
       const note = r.killed ? '[прервано пользователем]' : r.timedOut ? '[таймаут: команда работала дольше ' + Math.min(Math.max(+a.timeout || 120, 1), 3600) + ' с и была прервана. Повтори с большим timeout или запусти в фоне через nohup]' : '';
       return (r.out || '(нет вывода)') + '\n[код выхода: ' + r.code + ']' + (note ? '\n' + note : '');
@@ -1160,6 +1504,7 @@ export class Chat extends EventEmitter {
       return JSON.stringify(await SA.listModels(this, a, hooks.models));
     }
     if (nm === 'spawn_subagent') return JSON.stringify(await this.spawnSub(a, sig, entry));
+    if (nm === 'search_history') return this.searchHistory(a);
     if (X.route.has(nm)) return await mcpCall(this.u, X.route.get(nm), a, sig, { session: this.doc.v.sess, model: this.settings().model });
     if (EXT_TOOLS.has(nm)) return await extTool(this, nm, a);
     return 'Ошибка: неизвестный инструмент ' + nm;
@@ -1405,6 +1750,11 @@ export class Chat extends EventEmitter {
         if (nv && r.status === 202) r = await NV.settle(r, { key: S.key, signal, onWait: poke });
         if (!r.ok) {
           const full = await r.text().catch(() => ''), et = full.slice(0, 300);
+          /* разговор не влез в окно модели: тот же запрос повторять бесполезно — его сожмёт step (compactNow) и спросит снова.
+             413 с картинками — сначала без них (ниже): чаще всего не влезли как раз они */
+          if (CP.overflowText(full) && !(r.status === 413 && hasM && this.noVis < 2))
+            throw Object.assign(new Error('HTTP ' + r.status), { status: r.status, long: true, detail: CP.overflowText(et) ? et : full.slice(0, 600),
+              human: 'Разговор не помещается в модель (HTTP ' + r.status + '). Начни новый чат, выбери модель с окном побольше или включи сжатие контекста (долгое нажатие на компьютер → «Контекст»).' });
           /* Coarena объясняет ошибку кодом: условия не приняты, лимит на сегодня, ключ истёк — повторять бесполезно,
              а «2 запроса одновременно» и «слишком часто» проходят сами — ждём и пробуем снова */
           if (co) {
@@ -1775,8 +2125,17 @@ export class Chat extends EventEmitter {
       m.content = fix(m.content);
       for (const c of m.tool_calls || []) c.function.arguments = fix(c.function.arguments);
     }
-    for (const e of this.doc.v.log) { e.text = fix(e.text); e.hint = fix(e.hint); }
+    for (const e of this.doc.v.log) { e.text = fix(e.text); e.hint = fix(e.hint); if (e.cmp?.sum) e.cmp.sum = fix(e.cmp.sum); }
     this.doc.save();
+    /* архив чата (то, что убрало сжатие контекста) — тоже */
+    if (this.arcMem) { for (const r of this.arcMem) { r.text = fix(r.text); r.arg = fix(r.arg); } return; }
+    if (!this.arcHas()) return;
+    try {
+      const f = this.arcFile(), raw = fs.readFileSync(f, 'utf8');
+      if (!raw.includes(JSON.stringify(secret).slice(1, -1)) && !raw.includes(secret)) return;
+      const out = raw.split('\n').filter(Boolean).map(l => { try { const r = JSON.parse(l); r.text = fix(r.text); r.arg = fix(r.arg); return JSON.stringify(r); } catch { return ''; } }).filter(Boolean);
+      fs.writeFileSync(f + '.tmp', out.join('\n') + '\n', { mode: 0o600 }); fs.renameSync(f + '.tmp', f);
+    } catch (e) { console.warn('agent: архив чата:', e.message); }
   }
 }
 

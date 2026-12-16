@@ -51,6 +51,7 @@ const KIND = {
   tool: ['Инструменты', 'Описания встроенных инструментов: модель получает их в каждом запросе'],
   mcp: ['MCP-серверы', 'Инструменты и подсказки подключённых MCP-серверов'],
   skill: ['Навыки', 'Список навыков и инструмент для их загрузки'],
+  sum: ['Сводка', 'Пересказ ранней части разговора: заменил старые сообщения, когда контекст сжимался'],
   user: ['Твои сообщения', 'Всё, что ты написал, и вложения'],
   ai: ['Ответы модели', 'Её тексты, вызовы инструментов и размышления'],
   res: ['Результаты инструментов', 'Вывод команд, содержимое файлов и страниц'],
@@ -70,7 +71,7 @@ const CSS = `
 dialog.ins{max-width:600px;height:min(780px,88dvh)}
 .ins{--n-lbl:7px/1.6 var(--pf);--n-big:36px/.9 var(--mono);--n-mid:28px/.95 var(--mono);--n-num:19px/1.1 var(--mono);--n-txt:19px/1.2 var(--mono);--n-sm:17px/1.15 var(--mono);--n-up:uppercase;--n-ls:.04em;
   --c-sys:var(--p5);--c-fix:var(--p5);--c-tool:var(--p3);--c-mcp:color-mix(in srgb,var(--p3) 62%,var(--card));--c-skill:color-mix(in srgb,var(--p3) 34%,var(--card));
-  --c-user:var(--p1);--c-ai:var(--p2);--c-res:var(--p4);--c-pend:var(--p6);
+  --c-user:var(--p1);--c-ai:var(--p2);--c-res:var(--p4);--c-pend:var(--p6);--c-sum:color-mix(in srgb,var(--p1) 50%,var(--p2));
   --k-ok:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Cpath fill='%23000' d='M0 3h2v2H0zM1 4h2v2H1zM2 5h2v2H2zM3 4h2v2H3zM4 3h2v2H4zM5 2h2v2H5zM6 1h2v2H6z'/%3E%3C/svg%3E");
   --k-bad:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 7' shape-rendering='crispEdges'%3E%3Cpath fill='%23000' d='M0 0h2v2H0zM5 0h2v2H5zM1 1h2v2H1zM4 1h2v2H4zM2 2h3v3H2zM1 4h2v2H1zM4 4h2v2H4zM0 5h2v2H0zM5 5h2v2H5z'/%3E%3C/svg%3E");
   --k-cv:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 5 8' shape-rendering='crispEdges'%3E%3Cpath fill='%23000' d='M0 0h1v8H0zM1 1h1v6H1zM2 2h1v4H2zM3 3h1v2H3z'/%3E%3C/svg%3E")}
@@ -133,6 +134,7 @@ dialog.ins{max-width:600px;height:min(780px,88dvh)}
 .ins-bar>i:last-child{border-right:0}
 .k-sys{background:var(--c-sys)}.k-fix{background:var(--c-fix)}.k-tool{background:var(--c-tool)}.k-mcp{background:var(--c-mcp)}.k-skill{background:var(--c-skill)}
 .k-user{background:var(--c-user)}.k-ai{background:var(--c-ai)}.k-res{background:var(--c-res)}
+.k-sum{background:radial-gradient(color-mix(in srgb,var(--ink) 45%,transparent) 1px,transparent 1.6px) 0 0/4px 4px,var(--c-sum)}
 .k-pend{background:repeating-linear-gradient(45deg,var(--c-pend) 0 3px,color-mix(in srgb,var(--c-pend) 38%,var(--card)) 3px 6px)}
 .k-free{background:repeating-linear-gradient(135deg,transparent 0 3px,color-mix(in srgb,var(--mut) 40%,transparent) 3px 4px)}
 .ap{font:700 .78em/1 system-ui,-apple-system,'Segoe UI',sans-serif;font-style:normal;opacity:.7;margin-right:2px;vertical-align:.12em}
@@ -201,9 +203,19 @@ dialog.ins{max-width:600px;height:min(780px,88dvh)}
 .ins-wf input{flex:1;min-width:0;padding:9px 10px 8px;background:var(--bg);border:0;outline:none;color:var(--fg);font:21px/1.1 var(--mono);box-shadow:var(--sh2),var(--sunk)}
 .ins-wf input:focus{box-shadow:var(--sh2a),var(--sunk)}
 .ins-bt{flex:none;padding:10px 12px 9px;background:var(--acc);color:var(--onacc);font:7px/1 var(--pf);text-transform:var(--n-up);box-shadow:var(--sh2)}
-.ins-bt.gh{background:var(--bg);color:var(--fg)}
+/* второстепенная кнопка; не .gh — так называется заголовок группы в настройках (отступы, рамка, значок) */
+.ins-bt.ins-gh{background:var(--bg);color:var(--fg)}
 .ins-wm{margin:10px 0 0;font:var(--n-sm);color:var(--mut)}.ins-wm:empty{display:none}
 .ins-wm[data-s=err]{color:var(--err)}.ins-wm[data-s=ok]{color:var(--ok)}
+/* сжатие контекста: настройки */
+.ins-cf{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:14px 0 0;padding:14px 0 0;border-top:2px dashed var(--line)}
+.ins-cf label{display:grid;gap:6px;min-width:0;font:var(--n-sm);color:var(--mut)}
+.ins-cf input:not([type=checkbox]){min-width:0;padding:9px 10px 8px;background:var(--bg);border:0;outline:none;color:var(--fg);font:21px/1.1 var(--mono);box-shadow:var(--sh2),var(--sunk)}
+.ins-cf input:not([type=checkbox]):focus{box-shadow:var(--sh2a),var(--sunk)}
+.ins-cf .ins-ck{grid-column:1/-1;display:flex;align-items:center;gap:10px;font:var(--n-txt);color:var(--fg);cursor:pointer}
+.ins-ck input{flex:none;width:18px;height:18px;margin:0;accent-color:var(--acc)}
+.ins-cf .ins-bt{grid-column:1/-1;justify-self:start}
+.ins-bt[disabled]{opacity:.6;cursor:default}
 
 /* шаги: задачи */
 .ins-tk{margin:0 0 16px;background:var(--card);box-shadow:var(--sh2)}
@@ -289,6 +301,7 @@ const st = {
   th: null, thRaw: '', thErr: '',
   tog: new Map(),            /* раскрыто/свёрнуто: ключ → true/false (то, чего нет, берёт значение по умолчанию) */
   busy: false, again: false, timer: 0, tick: 0, msg: ['', ''],
+  cmsg: ['', ''], cbusy: false, /* сжатие контекста: строка состояния и «идёт запрос» */
 };
 let dlg = null, body = null, now = null, tabs = null, upd = null;
 const clock = () => Date.now() - st.skew;
@@ -329,10 +342,12 @@ function build() {
     else if (t.dataset.k) { const k = t.dataset.k; st.tog.set(k, !isOn(k, t.getAttribute('aria-expanded') === 'true')); render(); }
     else if (t.dataset.go) { const [tab, n] = t.dataset.go.split(':'); go(tab, +n || 0); }
     else if (t.dataset.act === 'win0') setWin(0);
+    else if (t.dataset.act === 'cmpnow') cmpNow();
     else if (t.dataset.act === 'winf') go('ctx', 0, '#ins-win');
   });
   dlg.addEventListener('submit', e => {
     e.preventDefault();
+    if (e.target.dataset.act === 'cmp') return setCmp(e.target);
     if (e.target.dataset.act !== 'win') return;
     const n = parseSize(e.target.elements.n.value);
     if (!n) { st.msg = ['err', 'Введи число токенов: 128000, 128k или 1M']; return render(); }
@@ -385,6 +400,39 @@ async function setWin(n) {
   st.raw = ''; await load(); render();
 }
 
+/* сжатие контекста сейчас: свободен — ждём итог (до 20 с, дальше он придёт событиями), работает — сожмёт перед следующим шагом */
+async function cmpNow() {
+  if (st.cbusy) return;
+  st.cbusy = true; st.cmsg = ['', 'Сжимаю… Модель пересказывает раннюю часть разговора — это может занять минуту']; render();
+  try {
+    const r = await fetch('api/chat/compact', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json', 'x-personalcomputer': '1' }, body: JSON.stringify(st.c ? { c: st.c } : {}) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+    st.cmsg = j.done ? ['ok', 'Готово: было ≈' + kf(j.before) + ', стало ≈' + kf(j.after) + ' токенов']
+      : j.nothing ? ['', 'Сжимать нечего: разговор и так короткий']
+      : j.queued ? ['ok', 'Personal Computer сейчас работает — сожмёт перед следующим шагом']
+      : j.busy ? ['', 'Уже сжимает']
+      : j.stopped ? ['', 'Сжатие остановлено']
+      : j.pending ? ['', 'Сжимает… Итог появится в чате'] : ['', ''];
+  } catch (e) { st.cmsg = ['err', e.message || 'не вышло']; }
+  st.cbusy = false; st.raw = ''; await load(); render();
+}
+/* настройки сжатия: сжимать само, порог (% окна), потолок (токенов, 0 — без потолка) */
+async function setCmp(f) {
+  const at = Math.round(+String(f.elements.at.value).trim().replace(',', '.').replace('%', ''));
+  const cr = String(f.elements.cap.value).trim(), cap = /^0*$/.test(cr) ? 0 : parseSize(cr);
+  if (!(at >= 50 && at <= 95)) { st.cmsg = ['err', 'Порог — от 50 до 95% окна модели']; return render(); }
+  if (cr && !/^0*$/.test(cr) && !cap) { st.cmsg = ['err', 'Потолок — число токенов: 200000, 200k или 0 (без потолка)']; return render(); }
+  st.cmsg = ['', 'Сохраняю…']; render();
+  try {
+    const r = await fetch('api/settings', { method: 'PUT', credentials: 'same-origin', headers: { 'content-type': 'application/json', 'x-personalcomputer': '1' }, body: JSON.stringify({ cmp: { auto: f.elements.auto.checked, at, cap } }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+    st.cmsg = ['ok', 'Сохранено'];
+  } catch (e) { st.cmsg = ['err', e.message || 'не сохранилось']; }
+  st.raw = ''; await load(); render();
+}
+
 /* ---------- сборка страниц ---------- */
 const bar = (items, cls = '') => `<div class="ins-bar ${cls}" aria-hidden="true">${items.filter(x => x.n > 0).map(x => `<i class="k-${ck(x.k)}" style="flex-grow:${+x.n || 0}" title="${esc(kn(x.k))}: ${num(x.n)}"></i>`).join('')}</div>`;
 const lv = p => p < .6 ? 'ok' : p < .85 ? 'warn' : 'bad';
@@ -396,7 +444,7 @@ function nowHTML(d) {
   if (r) {
     s = a.ph === 'wait' ? 'wait' : 'run';
     const t = `<time data-since="${+a.since || 0}">${dur(clock() - (a.since || clock()))}</time>`;
-    b = a.ph === 'wait' ? `Ждёт проверку «я не робот» · ${t}` : a.ph === 'tool' ? `Выполняет · ${t}` : `Модель работает · ${t}`;
+    b = a.ph === 'wait' ? `Ждёт проверку «я не робот» · ${t}` : a.ph === 'cmp' ? `Сжимает контекст · ${t}` : a.ph === 'tool' ? `Выполняет · ${t}` : `Модель работает · ${t}`;
     sm = [a.ph === 'tool' && a.label, r.sub && ('помощник: ' + (r.sub.model || '') + (r.sub.max ? ' · шаг ' + r.sub.step + '/' + r.sub.max : ''))].filter(Boolean).join(' · ') || d.title;
     pr = d.lim && d.lim.steps ? 'шагов ' + (d.lim.done || 0) + ' из ' + d.lim.steps : r.steps ? 'шагов: ' + r.steps : '';
   } else if (d.busy) { s = 'else'; b = 'Работает в другом чате'; sm = d.busy.t; }
@@ -448,6 +496,7 @@ ${T.rs ? row('из них размышления', (T.est ? AP : '') + num(T.rs)
 ${row('В среднем на шаг', 'вх ' + kf(T.calls ? T.in / T.calls : 0) + ' · вых ' + kf(T.calls ? T.out / T.calls : 0))}
 ${T.usd != null ? row('Стоимость', usdf(T.usd), '', T.saved > 0 ? `<small>кэш сберёг ${usdf(T.saved)}</small>` : '') : ''}
 ${S ? row('Помощники (субагенты)', kf(S.in + S.out), '', `<small>${cnt(S.calls, 'вызов', 'вызова', 'вызовов')}</small>`) : ''}
+${T.cmp ? row('Сжатие контекста (сводки)', kf(T.cmp.in + T.cmp.out), '', `<small>${cnt(T.cmp.calls, 'запрос', 'запроса', 'запросов')}</small>`) : ''}
 </dl>
 <p class="ins-fn">Вход считается по всем запросам: каждый шаг заново отправляет модели весь разговор, поэтому он намного больше, чем занято в окне.${T.est ? ` Точные числа не пришли у ${cnt(T.est, 'шага', 'шагов', 'шагов')} из ${num(T.calls)} — они оценены по размеру текста (≈).` : ''}</p></section>`;
 }
@@ -514,6 +563,31 @@ function ovHTML(d) {
   return gaugeHTML(d) + tilesHTML(d) + quotaHTML(d) + tokensHTML(d) + toolsHTML(d, isOn('allT', false));
 }
 
+/* сжатие контекста: когда и как сжимается разговор, последнее сжатие, «Сжать сейчас», настройки */
+const HOW = { A: 'убраны старые результаты инструментов', B: 'ранняя часть пересказана', D: 'ранняя часть убрана без пересказа — модель не ответила', C: 'сокращены огромные сообщения' };
+const capIn = n => !n ? '0' : n % 1e6 === 0 ? n / 1e6 + 'M' : n % 1000 === 0 ? n / 1000 + 'k' : String(n);
+function cmpHTML(d) {
+  const C = d.cmp;
+  if (!C) return '';
+  const [ms, mt] = st.cmsg, L = C.last, now = !!(d.run && d.run.act && d.run.act.ph === 'cmp') || st.cbusy;
+  const what = C.web ? 'Qwen и DeepSeek хранят разговор у себя на сайте, поэтому заранее он не сжимается. «Сжать сейчас» перескажет раннюю часть — дальше разговор пойдёт в новом чате на сайте, начиная со сводки.'
+      + (C.auto ? ' Если сайт откажется принять слишком длинный разговор, Personal Computer сожмёт его сам.' : '')
+    : C.auto ? `Когда запрос к модели дорастает до ${kf(C.T)} токенов (${C.cap && C.T === C.cap ? 'потолок из настроек ниже' : C.at + '% окна'}${C.known ? '' : '; окно модели неизвестно — считаю ' + kf(C.W)}), Personal Computer сжимает разговор сам: убирает старые результаты инструментов, а если этого мало — пересказывает раннюю часть. Свежие сообщения остаются дословно.`
+    : 'Выключено: модель получает только последние 40–60 твоих сообщений с ответами на них, более ранние отрезаются. Если модель откажется принять разговор, придётся начать новый чат. «Сжать сейчас» работает и так.';
+  const how = L ? [...String(L.how || '')].map(k => HOW[k]).filter(Boolean).join(', ') : '';
+  return `<section class="ins-c" id="ins-cmp"><header class="ins-h"><span>Сжатие контекста</span><em>${C.web ? 'по кнопке' : C.auto ? 'с ' + kf(C.T) + ' токенов' : 'выключено'}</em></header>
+<p class="ins-p">${esc(what)}</p>
+${L ? `<p class="ins-fn">Последнее сжатие — ${esc(when(L.t))}${L.n > 1 ? ' (всего ' + num(L.n) + ')' : ''}: ${AP}${kf(L.before)} → ${AP}${kf(L.after)} токенов${how ? ' · ' + esc(how) : ''}${L.err ? ' (' + esc(L.err) + ')' : ''}.</p>` : ''}
+<div class="ins-wf"><button class="ins-bt" type="button" data-act="cmpnow"${now ? ' disabled' : ''}>${now ? 'Сжимаю…' : 'Сжать сейчас'}</button></div>
+<p class="ins-wm" role="status"${ms ? ` data-s="${ms}"` : ''}>${esc(mt || '')}</p>
+<form class="ins-cf" data-act="cmp" autocomplete="off">
+<label class="ins-ck"><input type="checkbox" name="auto"${C.auto ? ' checked' : ''}>${C.web ? 'Сжимать само, если сайт не примет разговор' : 'Сжимать само'}</label>
+<label>Порог, % окна<input name="at" inputmode="numeric" value="${+C.at || 80}" aria-label="Порог сжатия, процентов окна модели"></label>
+<label>Потолок, токенов<input name="cap" inputmode="text" spellcheck="false" value="${esc(capIn(C.cap))}" aria-label="Потолок контекста в токенах, 0 — без потолка"></label>
+<button class="ins-bt ins-gh" type="submit">Сохранить</button></form>
+<p class="ins-fn">Убранное не теряется: оно в архиве чата${C.arc ? '' : ' (пока пуст)'}, и агент сам находит там нужное инструментом search_history. Потолок держит шаги недорогими: каждый шаг заново отправляет модели весь разговор.${C.kx ? ' Оценка размера поправлена по данным провайдера (×' + dec(C.kx, 2) + ').' : ''}</p></section>`;
+}
+
 /* вкладка «Контекст» */
 function ctxHTML(d) {
   const c = d.ctx, W = d.win.n, total = c.total, whole = W || total, q = c.exact ? '' : AP;
@@ -550,10 +624,10 @@ ${bar(parts)}
   const [ms, mt] = st.msg;
   const win = `<section class="ins-c" id="ins-win"><header class="ins-h"><span>Окно модели</span><em>${W ? esc(SRC[d.win.src] || '') : 'неизвестно'}</em></header>
 <p class="ins-p">${W ? `<b style="font-weight:400">${num(W)}</b> токенов` : 'Размер окна этой модели провайдер не сообщил.'}</p>
-<form class="ins-wf" data-act="win" autocomplete="off"><input name="n" inputmode="text" spellcheck="false" placeholder="например 128k или 1M" aria-label="Размер окна модели, токенов"><button class="ins-bt" type="submit">Задать</button>${d.win.src === 'user' ? '<button class="ins-bt gh" type="button" data-act="win0">Сбросить</button>' : ''}</form>
+<form class="ins-wf" data-act="win" autocomplete="off"><input name="n" inputmode="text" spellcheck="false" placeholder="например 128k или 1M" aria-label="Размер окна модели, токенов"><button class="ins-bt" type="submit">Задать</button>${d.win.src === 'user' ? '<button class="ins-bt ins-gh" type="button" data-act="win0">Сбросить</button>' : ''}</form>
 <p class="ins-wm" role="status"${ms ? ` data-s="${ms}"` : ''}>${esc(mt || '')}</p>
 <p class="ins-fn">Нужно, если провайдер не называет размер окна: тогда видно, сколько места осталось. Значение запоминается для этой модели.</p></section>`;
-  return list + top + ch + win;
+  return list + cmpHTML(d) + top + ch + win;
 }
 
 /* ---------- вкладка «Шаги» ---------- */

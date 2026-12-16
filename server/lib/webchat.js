@@ -142,14 +142,18 @@ export function freshContent(H, instr, nm, { max = 250000, lim = 60000 } = {}) {
   const now = render(H.slice(k), nm, { lim });
   let past = '';
   if (k > 0) {
-    const old = H.slice(0, k), parts = [];
+    /* сводка ранней части разговора (сжатие контекста, compact.js) — первой и целиком (до половины места): старое за ней
+       уже пересказано в ней самой, а без неё модель потеряет начало беседы */
+    const s = H[0]?._sum ? 1 : 0, old = H.slice(s, k), parts = [];
     let left = Math.max(Math.min(20000, max / 4), max - instr.length - now.length - 2000);
+    const sum = s ? clip(textOf(H[0].content), Math.max(4000, Math.floor(left / 2))) : '';
+    left -= sum.length;
     for (let i = old.length - 1; i >= 0 && left > 0; i--) {
       const s = render([old[i]], nm, { lim: i >= old.length - 6 ? Math.min(8000, lim) : 1500, label: true });
       if (!s) continue;
       parts.unshift(s.length > left ? clip(s, left) : s); left -= s.length;
     }
-    past = '# Разговор до этого момента\n(раньше ты отвечал в другом окне — это та же беседа, продолжай её)\n\n' + parts.join('\n\n') + '\n\n# Сейчас\n';
+    past = '# Разговор до этого момента\n(раньше ты отвечал в другом окне — это та же беседа, продолжай её)\n\n' + (sum ? sum + '\n\n' : '') + parts.join('\n\n') + '\n\n# Сейчас\n';
   }
   return instr + '\n\n' + past + now;
 }
