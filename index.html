@@ -969,7 +969,7 @@ dialog.hlp .wfoot{justify-content:flex-end}
 /* ===== v12: Personal Computer в шапке =====
    Верхняя панель постоянной высоты: в левом углу — компьютер (рисует скрипт ниже, масштаб кратен пикселям экрана), рядом — имя
    и что он делает, справа — журнал, настройки и очистка чата. На широком экране в панели и вкладки (Чат, Терминал, Файлы).
-   Облачко — справа от компьютера, хвостиком к нему: поверх имени, длинное может свеситься ниже панели (нажатий не перехватывает) */
+   Облачко — справа от компьютера, поверх имени, в границах панели, нажатий не ловит */
 #petbar{position:relative;z-index:4;flex:none;display:flex;align-items:center;gap:10px;padding:4px 12px 4px 6px;background:var(--card);border-bottom:4px solid var(--ink);box-shadow:0 4px 0 0 var(--dsh)}
 .rv{flex:none;position:relative;line-height:0}
 #room-cv{display:block;width:70px;height:70px;image-rendering:pixelated;image-rendering:crisp-edges;touch-action:manipulation;outline:none;-webkit-user-select:none;user-select:none;cursor:pointer;filter:drop-shadow(3px 3px 0 var(--dsh))}
@@ -1008,7 +1008,7 @@ dialog.hlp .wfoot{justify-content:flex-end}
 .rbub .bm{display:block}
 .rbub .bi{display:none;width:11px;height:11px;margin-right:7px;vertical-align:-1px;background:var(--acc);-webkit-mask:var(--bico) center/contain no-repeat;mask:var(--bico) center/contain no-repeat}
 .rbub[data-k=act] .bi{display:inline-block}
-.rbub.typing .bt::after,.rbub.atyping .bsub::after{content:"_";color:var(--acc);animation:blk .5s steps(1) infinite}
+.rbub.typing .bt::after,.rbub.atyping .bsx::after{content:"_";color:var(--acc);animation:blk .5s steps(1) infinite}
 /* итог шага: идёт — мигающие точки, OK, СБОЙ, КОД n */
 .bres{display:inline-block;margin-left:7px;padding:3px 4px;vertical-align:1px;font:6px/1 var(--pf);font-weight:400;white-space:nowrap}
 .bres[data-r=""]{display:none}.rbub.typing .bres{visibility:hidden}
@@ -1751,7 +1751,7 @@ el('say').textContent=el('sr').textContent=said=pick(SAY.page);
 const tick=setInterval(paint,100);paint();
 })();
 </script>
-<header id="petbar" data-s="ok"><div class="rv"><canvas id="room-cv" width="106" height="106" tabindex="0" role="img" title="Зажми — подробная сводка" aria-label="Personal Computer: экран показывает, чем он сейчас занят. Нажми — погладить. Зажми (или Enter) — сводка: токены, контекстное окно, шаги и мысли"></canvas></div><div class="ptx"><b class="pnm">Personal <span>Computer</span></b><span class="pst"><span class="rdot"></span><span id="rst">Просыпаюсь</span></span></div><div class="rmet" id="rmet" aria-hidden="true"><span><b>CPU</b><i><s id="m-cpu"></s></i></span><span><b>MEM</b><i><s id="m-mem"></s></i></span><span id="m-tmpw"><b>TEMP</b><i><s id="m-tmp"></s></i></span></div><div class="rbub" id="rbub" data-k="chat" hidden aria-hidden="true"><span class="bm"><i class="bi"></i><span class="bt" id="rbubt"></span><b class="bres" id="rbubr" data-r=""></b></span><span class="bsub" id="rbubs" hidden></span><span class="bft" id="rbubf" hidden><b id="rp-n"></b><i class="rpb" id="rp-b"><s></s></i><time id="rp-t"></time></span></div><div class="ibs"><button class="ib" id="hist" title="История чатов (Ctrl+K)" aria-label="История чатов" aria-expanded="false" aria-controls="hpan" aria-haspopup="dialog"><i></i></button><button class="ib" id="jrn" hidden title="Журнал: шаги работы" aria-label="Журнал: шаги работы" aria-expanded="false" aria-controls="jrnl"><i></i><b class="nb" id="jrnb" hidden></b></button><button class="ib" id="set" title="Настройки" aria-label="Настройки"><i></i></button></div><div class="jr" id="jrnl" role="dialog" aria-label="Журнал Personal Computer" hidden><div class="jh"><b>ЖУРНАЛ</b><div class="jtabs"><button type="button" data-jt="steps" aria-pressed="true">Шаги</button><button type="button" data-jt="eggs" aria-pressed="false">Секреты <span id="jeggn">0/14</span></button></div><button type="button" class="jx" id="jclose" aria-label="Закрыть журнал">X</button></div><div class="jt" id="jt-steps"><div class="jnav"><button type="button" id="jprev" aria-label="Задача раньше">&lt;</button><span id="jtask"></span><button type="button" id="jnext" aria-label="Задача позже">&gt;</button></div><ol id="jlist" aria-live="polite"></ol><div class="jsum" id="jsum"></div></div><div class="jt" id="jt-eggs" hidden><ol class="jeggs" id="jeggs"></ol></div></div><div class="rtoast" id="rtoast" role="status" hidden></div><span class="vh" id="rlive" aria-live="polite"></span></header>
+<header id="petbar" data-s="ok"><div class="rv"><canvas id="room-cv" width="106" height="106" tabindex="0" role="img" title="Зажми — подробная сводка" aria-label="Personal Computer: экран показывает, чем он сейчас занят. Нажми — погладить. Зажми (или Enter) — сводка: токены, контекстное окно, шаги и мысли"></canvas></div><div class="ptx"><b class="pnm">Personal <span>Computer</span></b><span class="pst"><span class="rdot"></span><span id="rst">Просыпаюсь</span></span></div><div class="rmet" id="rmet" aria-hidden="true"><span><b>CPU</b><i><s id="m-cpu"></s></i></span><span><b>MEM</b><i><s id="m-mem"></s></i></span><span id="m-tmpw"><b>TEMP</b><i><s id="m-tmp"></s></i></span></div><div class="rbub" id="rbub" data-k="chat" hidden aria-hidden="true"><span class="bm"><i class="bi"></i><span class="bt" id="rbubt"></span><b class="bres" id="rbubr" data-r=""></b></span><span class="bsub" id="rbubs" hidden><span class="bsx"></span></span><span class="bft" id="rbubf" hidden><b id="rp-n"></b><i class="rpb" id="rp-b"><s></s></i><time id="rp-t"></time></span></div><div class="ibs"><button class="ib" id="hist" title="История чатов (Ctrl+K)" aria-label="История чатов" aria-expanded="false" aria-controls="hpan" aria-haspopup="dialog"><i></i></button><button class="ib" id="jrn" hidden title="Журнал: шаги работы" aria-label="Журнал: шаги работы" aria-expanded="false" aria-controls="jrnl"><i></i><b class="nb" id="jrnb" hidden></b></button><button class="ib" id="set" title="Настройки" aria-label="Настройки"><i></i></button></div><div class="jr" id="jrnl" role="dialog" aria-label="Журнал Personal Computer" hidden><div class="jh"><b>ЖУРНАЛ</b><div class="jtabs"><button type="button" data-jt="steps" aria-pressed="true">Шаги</button><button type="button" data-jt="eggs" aria-pressed="false">Секреты <span id="jeggn">0/14</span></button></div><button type="button" class="jx" id="jclose" aria-label="Закрыть журнал">X</button></div><div class="jt" id="jt-steps"><div class="jnav"><button type="button" id="jprev" aria-label="Задача раньше">&lt;</button><span id="jtask"></span><button type="button" id="jnext" aria-label="Задача позже">&gt;</button></div><ol id="jlist" aria-live="polite"></ol><div class="jsum" id="jsum"></div></div><div class="jt" id="jt-eggs" hidden><ol class="jeggs" id="jeggs"></ol></div></div><div class="rtoast" id="rtoast" role="status" hidden></div><span class="vh" id="rlive" aria-live="polite"></span></header>
 <span id="stsrc" hidden><span id="dot"></span><span id="st">запуск…</span></span>
 <main>
   <section class="view on" id="v-chat">
@@ -2519,7 +2519,7 @@ function idleLine(){const r=Math.random(),d=new Date().getDay();
    • ошибка показывается сразу (top). Пока идёт работа, облачко не гаснет; внизу — шаг и время задачи.
    Печатается по буквам (тихое «бип-бип» — звуки компьютера), рот на экране шевелится в такт гласным */
 let talkMouth=0,lastActive=0;
-const bub=$('#rbub'),bubT=$('#rbubt'),bubR=$('#rbubr'),bubS=$('#rbubs'),bubF=$('#rbubf'),live2=$('#rlive');
+const bub=$('#rbub'),bubT=$('#rbubt'),bubR=$('#rbubr'),bubS=$('#rbubs'),bubSx=$('.bsx'),bubF=$('#rbubf'),live2=$('#rlive');
 const RANK={act:3,evt:2,chat:1};
 let say={text:'',shown:0,until:0,hold:2,kind:'',seq:0,t0:0,full:0},aside={text:'',shown:0,until:0,hold:2},sayQ=null,bubOutT=0;
 const toolRes=new Map(); /* итоги шагов: seq → ok/bad/код — если объяснение дождалось очереди, когда шаг уже кончился */
@@ -2548,13 +2548,13 @@ function show(txt,o){const kind=o.kind;clearTimeout(bubOutT);
 function setAside(txt,o){if(txt===aside.text||txt===say.text)return;
  aside={text:txt,shown:RM.matches?txt.length:0,until:RM.matches?T+(o.hold||holdFor(txt)):0,hold:o.hold||holdFor(txt)};
  bubS.hidden=false;bubS.classList.remove('out');renderBubble();if(o.live||o.kind==='evt')announce(txt)}
-function clearAside(){aside.text='';bubS.hidden=true;bubS.textContent=''}
+function clearAside(){aside.text='';bubS.hidden=true;bubSx.textContent=''}
 /* итог шага справа от объяснения: run — идёт (мигающие точки), ok, bad — сбой, число — команда вернула код */
 function setRes(r){bubR.dataset.r=r===''||r==='run'||r==='ok'||r==='bad'?r:'code';bubR.textContent=r==='ok'?'OK':r==='bad'?'СБОЙ':r&&r!=='run'?'КОД '+r:''}
 let annT=0,annLast='';
 function announce(t){if(t===annLast)return;annLast=t;clearTimeout(annT);annT=setTimeout(()=>{live2.textContent=t},250)}
 function renderBubble(){bubT.textContent=say.text.slice(0,Math.floor(say.shown));bub.classList.toggle('typing',say.shown<say.text.length);
- if(aside.text){bubS.textContent=aside.text.slice(0,Math.floor(aside.shown));bub.classList.toggle('atyping',say.shown>=say.text.length&&aside.shown<aside.text.length)}
+ if(aside.text){bubSx.textContent=aside.text.slice(0,Math.floor(aside.shown));bub.classList.toggle('atyping',say.shown>=say.text.length&&aside.shown<aside.text.length)}
  else bub.classList.remove('atyping')}
 /* рот на экране — в такт буквам: гласная — шире, пробел и знак — закрыт */
 const mouthFor=ch=>{talkMouth=/[аеёиоуыэюяaeiou]/i.test(ch||' ')?rand(0.6,1):/[\s.,!?]/.test(ch||' ')?0:rand(0.3,0.6)};
