@@ -321,7 +321,7 @@ if(LAP)window.PCModern={box:LAP.box,draw:(c,o)=>isOn()?draw(c,o):LAP.draw(c,o),h
 /* ================= ВЫБОР ТЕМЫ (Настройки → Компьютер → Внешний вид) ================= */
 const SAY=['Добро пожаловать в космос!','Звёзды светят только для нас~','Нейроны искрятся — красота!','Невесомость… и стекло!'];
 /* цвет полоски браузера: у стеклянной панели он полупрозрачный — даём сплошной цвет космоса */
-const bar=()=>{const m=document.querySelector('meta[name=theme-color]');if(m&&isOn())m.content=isDark()?'#0b0820':'#eee8fb'};
+const bar=()=>{const m=document.querySelector('meta[name=theme-color]');if(m&&isOn())m.content=isDark()?'#080c1a':'#f1effc'};
 /* живое небо (WebGL) — отдельным файлом theme-cosmos-sky.js; грузим, только когда тема включена */
 const sky=()=>{try{if(!isOn()||window.PCCosmosSky||sky.on||!document.head)return;sky.on=1;
  const s=document.createElement('script');s.src='theme-cosmos-sky.js';s.async=true;document.head.append(s)}catch(e){}};

@@ -1,6 +1,6 @@
 /* Personal Computer: офлайн-кэш страницы — «сначала сеть» (обновления приходят сразу), из кэша — только если сервер
    не ответил. /api/, /term/ и /srv/ не кэшируются вовсе. */
-const V = 'personalcomputer-v10';
+const V = 'personalcomputer-v11';
 /* значки и манифесты тем (icons/…) берутся из сети и попадают в кэш при первом запросе — заранее кэшируем только тему по умолчанию */
 const CORE = ['./', './index.html', './theme-modern.css', './pet-modern.js', './theme-cosmos.css', './theme-cosmos.js', './theme-cosmos-sky.js', './manifest.webmanifest',
   './icons/girl-64.png', './icons/girl-192.png', './icons/girl-512.png', './icons/girl-mask-192.png', './icons/girl-mask-512.png'];
