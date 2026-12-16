@@ -968,8 +968,14 @@ dialog.hlp .wfoot{justify-content:flex-end}
 /* ===== v12: Personal Computer в шапке =====
    Верхняя панель постоянной высоты: в левом углу — компьютер (рисует скрипт ниже, масштаб кратен пикселям экрана), рядом — имя
    и что он делает, справа — журнал, настройки и очистка чата. На широком экране в панели и вкладки (Чат, Терминал, Файлы).
-   Облачко — справа от компьютера, поверх имени, в границах панели, нажатий не ловит */
+   Облачко — справа от компьютера, поверх имени, нажатий не ловит; длинная реплика растёт вниз, за панель — поверх чата */
 #petbar{position:relative;z-index:4;flex:none;display:flex;align-items:center;gap:10px;padding:4px 12px 4px 6px;background:var(--card);border-bottom:4px solid var(--ink);box-shadow:0 4px 0 0 var(--dsh)}
+/* слои: облачко — над чатом, но под вкладками «Терминал» и «Файлы» (со всеми их кнопками и окнами), под нижней полосой вкладок,
+   журналом и историей. Вкладки начинаются на 4px ниже — тень панели остаётся видна. Открыт журнал или история — панель
+   поднимается над вкладками, чтобы они выпадали поверх терминала и файлов */
+#v-files,#v-term{z-index:5;top:4px}
+nav{z-index:5}
+#petbar:has(>.jr:not([hidden]),>#hpan:not([hidden])){z-index:6}
 .rv{flex:none;position:relative;line-height:0}
 #room-cv{display:block;width:70px;height:70px;image-rendering:pixelated;image-rendering:crisp-edges;touch-action:manipulation;outline:none;-webkit-user-select:none;user-select:none;cursor:pointer;filter:drop-shadow(3px 3px 0 var(--dsh))}
 .rv:has(#room-cv:focus-visible){outline:4px dashed var(--acc);outline-offset:2px}
@@ -997,7 +1003,7 @@ dialog.hlp .wfoot{justify-content:flex-end}
 .rmet span{display:flex;align-items:center;gap:6px}.rmet span[hidden]{display:none}.rmet b{width:26px;font-weight:400}
 .rmet i{display:block;width:56px;height:6px;background:var(--bg);box-shadow:0 0 0 1px var(--line)}.rmet s{display:block;height:100%;width:0;background:var(--acc);transition:width .5s}.rmet s.hot{background:var(--err)}
 /* облачко */
-.rbub{position:absolute;z-index:6;left:calc(var(--pcw,70px) + 18px);top:7px;display:flex;flex-direction:column;width:max-content;min-width:96px;
+.rbub{position:absolute;z-index:5;left:calc(var(--pcw,70px) + 18px);top:7px;display:flex;flex-direction:column;width:max-content;min-width:96px;
  max-width:min(440px,calc(100% - var(--pcw,70px) - 30px - var(--rsv,140px)));padding:7px 10px 8px;background:var(--bg);color:var(--fg);font:8px/1.75 var(--pf);
  box-shadow:var(--sh2),4px 4px 0 0 var(--dsh);overflow-wrap:anywhere;pointer-events:none;transform-origin:0 16px;animation:bubin .28s var(--ezb);transition:opacity .2s,transform .2s}
 .rbub[hidden]{display:none}.rbub.out{opacity:0;transform:translateX(-4px) scale(.96)}
