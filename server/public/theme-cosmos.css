@@ -1,0 +1,169 @@
+/* Personal Computer · тема «Космос» (пятая): «Современная» под мутным стеклом на фоне живого космоса.
+   Отдельный файл, подключается из index.html после theme-modern.css, отдаёт сервер (STATIC в server/lib/server.js).
+   Тема хранится как «Современная» с флагом: на <html> — data-theme="modern" и data-cosmos (ставит theme-cosmos.js),
+   поэтому здесь только перекраска: каждое правило — с префиксом :root[data-theme=modern][data-cosmos] и перекрывает «Современную».
+   • фон — четыре слоя на всю страницу: две туманности, которые медленно плывут и перетекают одна в другую, звёздное поле
+     с мерцанием и радужный отлив; двигаются только transform и opacity (это считает видеокарта, страница не перерисовывается);
+   • панели, кнопки, значки, поле ввода, облачка, окна и меню — мутное стекло: полупрозрачный цвет, размытие того, что под ним,
+     и светлая кромка; у поля ввода в фокусе и у кнопки «Отправить» — переливающаяся радужная кромка;
+   • светлое и тёмное оформление — как у «Современной»: по системе или вручную (data-scheme);
+   • «Уменьшить движение» в системе — фон и переливы замирают. */
+
+/* карточка темы в настройках — видна во всех темах; во всю ширину сетки, с живым отливом */
+.tg [data-t=cosmos]{--tb:linear-gradient(120deg,#1b1042,#43207a 38%,#123b66 70%,#1b1042) 0 0/260% 100%;--tc:#2a1a5a;--ti:#f3eeff;--ta:#b48bff;grid-column:1/-1;animation:czShift 14s linear infinite}
+.tg [data-t=cosmos] i{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 7' shape-rendering='crispEdges'%3E%3Cpath fill='%23d7c4ff' d='M3 0h1v2H3zM3 5h1v2H3zM0 3h2v1H0zM5 3h2v1H5zM2 2h3v3H2z'/%3E%3C/svg%3E")}
+:root[data-theme=modern] .tg [data-t=cosmos]{text-shadow:0 0 12px rgba(190,150,255,.8)}
+
+/* ===== переменные: светлое оформление ===== */
+:root[data-theme=modern][data-cosmos]{color-scheme:light;
+--bg:#efeafc;--card:rgba(255,255,255,.44);--s2:rgba(255,255,255,.52);--s3:rgba(255,255,255,.74);--line:rgba(70,50,160,.1);--field:rgba(255,255,255,.5);
+--sb:rgba(255,255,255,.36);--gb:rgba(255,255,255,.4);--raise:rgba(255,255,255,.88);
+--bd:rgba(90,70,190,.13);--bd2:rgba(90,70,190,.24);
+--ink:#1b1638;--fg:#1b1638;--mut:#5f5a82;--acc:#22184c;--onacc:#fff;--hi:#6a4cff;
+--tbg:rgba(20,15,46,.9);--tfg:#ece8ff;
+--sh-s:0 1px 3px rgba(60,40,140,.08);--sh-m:0 2px 6px rgba(60,40,140,.06),0 10px 30px rgba(60,40,140,.12);--sh-l:0 4px 12px rgba(60,40,140,.08),0 28px 70px rgba(60,40,140,.22);
+--ring:0 0 0 1px var(--hi),0 0 0 4px color-mix(in srgb,var(--hi) 22%,transparent);
+--pa:rgba(255,255,255,.75);--pa2:rgba(240,236,255,.7);
+/* стекло */
+--cz-blur:blur(22px) saturate(180%);--cz-blur-s:blur(12px) saturate(160%);
+--cz-edge:inset 0 1px 0 rgba(255,255,255,.85),inset 0 0 0 1px rgba(255,255,255,.5);
+--cz-btn:rgba(255,255,255,.42);--cz-btn-h:rgba(255,255,255,.7);--cz-glow:rgba(120,80,255,.35);
+--cz-user:linear-gradient(135deg,rgba(255,255,255,.72),rgba(228,214,255,.6));
+/* космос: перламутровая туманность на жемчужном небе */
+--cz-sky:radial-gradient(120% 90% at 50% 0%,#f7f3ff,#ebe4fb 55%,#e2ecfb);
+--n1:rgba(255,150,214,.55);--n2:rgba(150,128,255,.5);--n3:rgba(108,206,255,.5);--n4:rgba(120,240,210,.38);--n5:rgba(255,196,140,.42);
+--cz-star:rgba(255,255,255,.95);--cz-star2:rgba(150,120,255,.55);--cz-sheen:.28}
+
+/* ===== переменные: тёмное оформление (по системе или вручную) ===== */
+@media(prefers-color-scheme:dark){:root[data-theme=modern][data-cosmos]:not([data-scheme=light]){color-scheme:dark;
+--bg:#07051a;--card:rgba(22,17,52,.4);--s2:rgba(255,255,255,.075);--s3:rgba(255,255,255,.13);--line:rgba(255,255,255,.1);--field:rgba(10,7,30,.38);
+--sb:rgba(255,255,255,.05);--gb:rgba(255,255,255,.055);--raise:rgba(255,255,255,.16);
+--bd:rgba(255,255,255,.13);--bd2:rgba(255,255,255,.24);
+--ink:#f3f0ff;--fg:#f3f0ff;--mut:rgba(224,218,255,.66);--acc:#f1ecff;--onacc:#140c33;--hi:#a98bff;
+--tbg:rgba(8,6,24,.8);--tfg:#e8e4ff;
+--sh-s:0 1px 2px rgba(0,0,0,.35);--sh-m:0 2px 8px rgba(0,0,0,.3),0 12px 34px rgba(0,0,0,.35);--sh-l:0 4px 14px rgba(0,0,0,.35),0 30px 80px rgba(0,0,0,.55);
+--pa:rgba(255,255,255,.12);--pa2:rgba(255,255,255,.18);
+--cz-edge:inset 0 1px 0 rgba(255,255,255,.2),inset 0 0 0 1px rgba(255,255,255,.09);
+--cz-btn:rgba(255,255,255,.07);--cz-btn-h:rgba(255,255,255,.15);--cz-glow:rgba(150,110,255,.55);
+--cz-user:linear-gradient(135deg,rgba(130,90,255,.42),rgba(60,170,255,.26));
+--cz-sky:radial-gradient(130% 100% at 50% 0%,#120a33,#07051a 60%,#030210);
+--n1:rgba(140,60,255,.5);--n2:rgba(255,50,170,.36);--n3:rgba(0,190,255,.34);--n4:rgba(40,255,190,.2);--n5:rgba(255,120,60,.22);
+--cz-star:rgba(255,255,255,.95);--cz-star2:rgba(190,210,255,.7);--cz-sheen:.16}}
+:root[data-theme=modern][data-cosmos][data-scheme=dark]{color-scheme:dark;
+--bg:#07051a;--card:rgba(22,17,52,.4);--s2:rgba(255,255,255,.075);--s3:rgba(255,255,255,.13);--line:rgba(255,255,255,.1);--field:rgba(10,7,30,.38);
+--sb:rgba(255,255,255,.05);--gb:rgba(255,255,255,.055);--raise:rgba(255,255,255,.16);
+--bd:rgba(255,255,255,.13);--bd2:rgba(255,255,255,.24);
+--ink:#f3f0ff;--fg:#f3f0ff;--mut:rgba(224,218,255,.66);--acc:#f1ecff;--onacc:#140c33;--hi:#a98bff;
+--tbg:rgba(8,6,24,.8);--tfg:#e8e4ff;
+--sh-s:0 1px 2px rgba(0,0,0,.35);--sh-m:0 2px 8px rgba(0,0,0,.3),0 12px 34px rgba(0,0,0,.35);--sh-l:0 4px 14px rgba(0,0,0,.35),0 30px 80px rgba(0,0,0,.55);
+--pa:rgba(255,255,255,.12);--pa2:rgba(255,255,255,.18);
+--cz-edge:inset 0 1px 0 rgba(255,255,255,.2),inset 0 0 0 1px rgba(255,255,255,.09);
+--cz-btn:rgba(255,255,255,.07);--cz-btn-h:rgba(255,255,255,.15);--cz-glow:rgba(150,110,255,.55);
+--cz-user:linear-gradient(135deg,rgba(130,90,255,.42),rgba(60,170,255,.26));
+--cz-sky:radial-gradient(130% 100% at 50% 0%,#120a33,#07051a 60%,#030210);
+--n1:rgba(140,60,255,.5);--n2:rgba(255,50,170,.36);--n3:rgba(0,190,255,.34);--n4:rgba(40,255,190,.2);--n5:rgba(255,120,60,.22);
+--cz-star:rgba(255,255,255,.95);--cz-star2:rgba(190,210,255,.7);--cz-sheen:.16}
+
+/* ===== живой космос: небо, две туманности, звёзды, радужный отлив =====
+   Слои почти размером с экран; движутся только transform и opacity. Туманности по краям прозрачные, поэтому, уплывая,
+   они открывают то же небо — шва не видно */
+:root[data-theme=modern][data-cosmos]{background:var(--cz-sky) fixed}
+:root[data-theme=modern][data-cosmos] body{background:transparent}
+:root[data-theme=modern][data-cosmos]::before,:root[data-theme=modern][data-cosmos]::after,
+:root[data-theme=modern][data-cosmos] body::before,:root[data-theme=modern][data-cosmos] body::after{content:"";display:block;position:fixed;inset:0;z-index:-1;pointer-events:none}
+/* туманность 1 — фиолетово-розово-голубая, медленно плывёт и поворачивается */
+:root[data-theme=modern][data-cosmos]::before{inset:-8vmax;will-change:transform;
+ background:radial-gradient(30% 26% at 26% 30%,var(--n1),transparent 70%),radial-gradient(26% 22% at 74% 26%,var(--n2),transparent 70%),
+ radial-gradient(32% 28% at 66% 74%,var(--n3),transparent 70%),radial-gradient(22% 20% at 32% 72%,var(--n4),transparent 70%);
+ animation:czDriftA 46s ease-in-out infinite alternate}
+/* туманность 2 — другие цвета в других местах; то проступает, то тает: цвета перетекают одна в другую */
+:root[data-theme=modern][data-cosmos]::after{inset:-8vmax;will-change:transform,opacity;
+ background:radial-gradient(28% 24% at 68% 42%,var(--n1),transparent 70%),radial-gradient(24% 22% at 30% 56%,var(--n3),transparent 70%),
+ radial-gradient(26% 22% at 52% 20%,var(--n5),transparent 70%),radial-gradient(28% 22% at 44% 82%,var(--n2),transparent 70%);
+ animation:czDriftB 38s ease-in-out infinite alternate,czBreath 13s ease-in-out infinite alternate}
+/* звёзды — пять сеток разного шага (узор не повторяется заметно), мерцают */
+:root[data-theme=modern][data-cosmos] body::before{
+ background:
+  radial-gradient(1.3px 1.3px at 20px 30px,var(--cz-star),transparent 100%) 0 0/173px 173px,
+  radial-gradient(1px 1px at 90px 110px,var(--cz-star),transparent 100%) 0 0/131px 131px,
+  radial-gradient(1.6px 1.6px at 150px 60px,var(--cz-star2),transparent 100%) 0 0/239px 239px,
+  radial-gradient(1px 1px at 40px 190px,var(--cz-star2),transparent 100%) 0 0/211px 211px,
+  radial-gradient(2px 2px at 200px 220px,var(--cz-star),transparent 100%) 0 0/311px 311px;
+ animation:czTwinkle 6s ease-in-out infinite alternate}
+/* радужный отлив по диагонали — едва заметный, то ярче, то тише */
+:root[data-theme=modern][data-cosmos] body::after{
+ background:linear-gradient(115deg,transparent 8%,var(--n1) 26%,transparent 42%,var(--n3) 58%,transparent 72%,var(--n5) 88%,transparent);
+ animation:czSheen 17s ease-in-out infinite alternate}
+@keyframes czDriftA{0%{transform:translate3d(-3%,-2%,0) rotate(0deg) scale(1)}50%{transform:translate3d(3%,2%,0) rotate(10deg) scale(1.08)}100%{transform:translate3d(-1%,4%,0) rotate(-7deg) scale(1.03)}}
+@keyframes czDriftB{0%{transform:translate3d(4%,3%,0) rotate(0deg) scale(1.05)}50%{transform:translate3d(-3%,-1%,0) rotate(-12deg) scale(.98)}100%{transform:translate3d(1%,-4%,0) rotate(8deg) scale(1.1)}}
+@keyframes czBreath{0%{opacity:.15}100%{opacity:1}}
+@keyframes czTwinkle{0%{opacity:.45}100%{opacity:1}}
+@keyframes czSheen{0%{opacity:0}100%{opacity:var(--cz-sheen)}}
+@keyframes czShift{to{background-position:260% 0}}
+/* угол радужной кромки — плавно крутится (где браузер умеет анимировать переменные) */
+@property --cz-a{syntax:"<angle>";inherits:false;initial-value:0deg}
+@keyframes czAngle{to{--cz-a:360deg}}
+
+/* ===== мутное стекло: большие панели ===== */
+:root[data-theme=modern][data-cosmos] :is(#petbar,nav,.keys,.fx-tb,.fx-pb,.fx-find,.fx-hd,.fx-vt,.fx-vtool,.fx-vs,.fx-mc,.fx-main.ls .fx-lh){background:var(--card);-webkit-backdrop-filter:var(--cz-blur);backdrop-filter:var(--cz-blur)}
+:root[data-theme=modern][data-cosmos] #petbar{box-shadow:inset 0 -1px 0 rgba(255,255,255,.06),0 12px 40px -24px var(--cz-glow)}
+:root[data-theme=modern][data-cosmos] nav{box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
+:root[data-theme=modern][data-cosmos] #v-files{background:transparent}
+:root[data-theme=modern][data-cosmos] #boot{background:var(--cz-sky)}
+/* окна, меню, всплывашки */
+:root[data-theme=modern][data-cosmos] :is(dialog,.chist,.jr,.fx-menu,.fx-act,.hpop,.fx-win,.fx-pls,.chist-g){-webkit-backdrop-filter:var(--cz-blur);backdrop-filter:var(--cz-blur)}
+:root[data-theme=modern][data-cosmos] :is(dialog,.chist,.jr,.fx-menu,.fx-act,.hpop){box-shadow:var(--cz-edge),var(--sh-l)}
+:root[data-theme=modern][data-cosmos] .chist-g{background:transparent}
+/* внутри окна настроек — одно стекло, без слоёв друг на друге */
+:root[data-theme=modern][data-cosmos] :is(dialog .wbar,dialog .wfoot,#dlg .sbody,.dsw-b){background:transparent}
+:root[data-theme=modern][data-cosmos] dialog::backdrop{background:rgba(8,5,28,.28);-webkit-backdrop-filter:blur(8px) saturate(140%);backdrop-filter:blur(8px) saturate(140%)}
+/* карточки, облачка, подсказки */
+:root[data-theme=modern][data-cosmos] :is(.rbub,.more,.q,#tobot,.fc,.chip,.grp,#dlg .fold,.note,.prev,.snote .cmpt,.wa-kw,.m.e.ck:is([data-s=stop],[data-s=fail])){-webkit-backdrop-filter:var(--cz-blur-s);backdrop-filter:var(--cz-blur-s)}
+:root[data-theme=modern][data-cosmos] :is(.rbub,.more,.q,#tobot,.fc,.chip){box-shadow:var(--cz-edge),var(--sh-m)}
+:root[data-theme=modern][data-cosmos] :is(.grp,#dlg .fold){box-shadow:var(--cz-edge)}
+:root[data-theme=modern][data-cosmos] .rbub::before{background:var(--card);-webkit-backdrop-filter:var(--cz-blur-s);backdrop-filter:var(--cz-blur-s)}
+/* твои сообщения — цветное стекло */
+:root[data-theme=modern][data-cosmos] .m.u{background:var(--cz-user);-webkit-backdrop-filter:var(--cz-blur-s);backdrop-filter:var(--cz-blur-s);box-shadow:var(--cz-edge),0 8px 28px -14px var(--cz-glow)}
+:root[data-theme=modern][data-cosmos] .m.u code{background:rgba(255,255,255,.14)}
+
+/* ===== кнопки и значки — стеклянные «таблетки» ===== */
+:root[data-theme=modern][data-cosmos] .ib{background:var(--cz-btn);color:var(--fg);box-shadow:var(--cz-edge);-webkit-backdrop-filter:var(--cz-blur-s);backdrop-filter:var(--cz-blur-s);transition:background-color .2s,box-shadow .25s,transform .2s var(--ez)}
+:root[data-theme=modern][data-cosmos] .ib:active{transform:scale(.92);box-shadow:var(--cz-edge)}
+:root[data-theme=modern][data-cosmos] :is(.pbtn,dialog .pbtn){background:var(--cz-btn);box-shadow:var(--cz-edge);-webkit-backdrop-filter:var(--cz-blur-s);backdrop-filter:var(--cz-blur-s)}
+:root[data-theme=modern][data-cosmos] :is(.pbtn,dialog .pbtn):active:not(:disabled){box-shadow:var(--cz-edge)}
+@media(hover:hover){
+ :root[data-theme=modern][data-cosmos] .ib:hover{background:var(--cz-btn-h);color:var(--fg);box-shadow:var(--cz-edge),0 0 18px -4px var(--cz-glow)}
+ :root[data-theme=modern][data-cosmos] :is(.pbtn,dialog .pbtn):hover:not(:disabled){background:var(--cz-btn-h);box-shadow:var(--cz-edge),0 0 20px -6px var(--cz-glow)}
+ :root[data-theme=modern][data-cosmos] :is(.q,.more,#tobot,.chip):hover{box-shadow:var(--cz-edge),0 0 0 1px var(--bd2),0 0 26px -8px var(--cz-glow)}}
+/* значки в нижнем меню: у выбранного — свечение */
+:root[data-theme=modern][data-cosmos] nav button.on::before{filter:drop-shadow(0 0 6px var(--hi))}
+:root[data-theme=modern][data-cosmos] nav button.on{text-shadow:0 0 12px color-mix(in srgb,var(--hi) 60%,transparent)}
+/* «Отправить» — переливающееся цветное стекло */
+:root[data-theme=modern][data-cosmos] .bar .go{color:#fff;background:linear-gradient(120deg,#7c4dff,#e44bc6,#36b9ff,#7c4dff) 0 0/260% 100%;
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 6px 20px -6px rgba(124,77,255,.75);animation:czShift 7s linear infinite}
+:root[data-theme=modern][data-cosmos] .bar .go:hover{background:linear-gradient(120deg,#8d63ff,#f05ad2,#4cc6ff,#8d63ff) 0 0/260% 100%}
+:root[data-theme=modern][data-cosmos] .bar .go:disabled{animation:none;opacity:.55}
+/* главная кнопка внизу окон */
+:root[data-theme=modern][data-cosmos] .wfoot .p{background:linear-gradient(120deg,#7c4dff,#4f7dff 55%,#36b9ff);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 6px 20px -8px rgba(124,77,255,.8)}
+/* поле ввода — стеклянная капсула; в фокусе по кромке бежит радуга */
+:root[data-theme=modern][data-cosmos] .bar:not(.tbar){border:1px solid transparent;
+ background:linear-gradient(var(--card),var(--card)) padding-box,linear-gradient(var(--bd2),var(--bd2)) border-box;
+ box-shadow:var(--cz-edge),var(--sh-m);-webkit-backdrop-filter:var(--cz-blur);backdrop-filter:var(--cz-blur)}
+:root[data-theme=modern][data-cosmos] .bar:not(.tbar):focus-within{
+ background:linear-gradient(var(--card),var(--card)) padding-box,conic-gradient(from var(--cz-a),#7c4dff,#e44bc6,#ffb24d,#36e2b4,#36b9ff,#7c4dff) border-box;
+ box-shadow:var(--cz-edge),0 0 30px -8px var(--cz-glow),var(--sh-m);animation:czAngle 5s linear infinite}
+/* выбранная тема — радужное кольцо */
+:root[data-theme=modern][data-cosmos] .tg button.on{box-shadow:0 0 0 2px var(--hi),0 0 22px -4px var(--cz-glow)}
+/* полосы прокрутки — тонкие, полупрозрачные */
+:root[data-theme=modern][data-cosmos] *{scrollbar-color:rgba(160,140,255,.35) transparent}
+
+/* стекло там, где браузер не умеет размывать, — плотнее, чтобы текст читался */
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+ :root[data-theme=modern][data-cosmos]{--card:rgba(250,248,255,.9);--s2:rgba(255,255,255,.8)}
+ @media(prefers-color-scheme:dark){:root[data-theme=modern][data-cosmos]:not([data-scheme=light]){--card:rgba(18,14,44,.9);--s2:rgba(40,34,80,.85)}}
+ :root[data-theme=modern][data-cosmos][data-scheme=dark]{--card:rgba(18,14,44,.9);--s2:rgba(40,34,80,.85)}}
+/* «Уменьшить движение» — всё замирает */
+@media(prefers-reduced-motion:reduce){
+ :root[data-theme=modern][data-cosmos]::before,:root[data-theme=modern][data-cosmos]::after,
+ :root[data-theme=modern][data-cosmos] body::before,:root[data-theme=modern][data-cosmos] body::after,
+ :root[data-theme=modern][data-cosmos] .bar .go,:root[data-theme=modern][data-cosmos] .bar:not(.tbar):focus-within,.tg [data-t=cosmos]{animation:none}}

@@ -146,6 +146,104 @@ test('тема «Современная»: компьютер — векторн
   assert.equal(P.hit(128, 156 - 45, { bx: 0, by: 0 }), 'pc');
 });
 
+test('тема «Космос»: стекло и космос поверх «Современной», вместо ноутбука — нейросеть с анимацией под каждое состояние', async () => {
+  const root = path.join(here, '..', '..');
+  const css = await fetch(m.base + '/theme-cosmos.css');
+  assert.equal(css.status, 200);
+  assert.match(css.headers.get('content-type'), /^text\/css/);
+  const cssText = await css.text();
+  assert.match(cssText, /:root\[data-theme=modern\]\[data-cosmos\]\{/);
+  assert.match(cssText, /backdrop-filter:var\(--cz-blur\)/);
+  assert.match(cssText, /prefers-reduced-motion:reduce/);
+  const r = await fetch(m.base + '/theme-cosmos.js');
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('content-type'), /^text\/javascript/);
+  const js = await r.text();
+  const src = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  /* стили подключает theme-modern.css (страница не растёт), скрипт — после ноутбука и до скрипта компьютера; офлайн-кэш хранит оба */
+  assert.match(fs.readFileSync(path.join(root, 'server', 'public', 'theme-modern.css'), 'utf8'), /^(\/\*[\s\S]*?\*\/\s*)?@import url\(theme-cosmos\.css\);/);
+  const at = src.indexOf('<script src="theme-cosmos.js"></script>');
+  assert.ok(at > src.indexOf('<script src="pet-modern.js"></script>') && at < src.indexOf('const room=window.personalComputerRoom='));
+  const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
+  assert.match(sw, /'\.\/theme-cosmos\.css'/); assert.match(sw, /'\.\/theme-cosmos\.js'/);
+
+  const errors = [];
+  const ctx2d = cv => new Proxy({ canvas: cv }, {
+    get(t, k) {
+      if (k in t) return t[k];
+      if (k === 'measureText') return s => ({ width: String(s).length * 4 });
+      if (typeof k === 'string' && k.startsWith('create')) return () => ({ addColorStop() {} });
+      return () => {};
+    },
+    set(t, k, v) { t[k] = v; return true; },
+  });
+  const canvas = () => { const c = { width: 300, height: 150, getBoundingClientRect: () => ({ width: 76, height: 76 }) }; const x = ctx2d(c); c.getContext = () => x; return c; };
+  /* карточки тем в настройках — как в index.html; cfg, save и applyTheme — общие переменные его скрипта настроек */
+  const dataset = { theme: 'modern' }, saved = [];
+  const btn = t => { const b = { dataset: { t }, attrs: {}, classList: { on: false, toggle(_, v) { b.on = v; } }, setAttribute(k, v) { b.attrs[k] = v; } }; b.onclick = () => { sb.cfg.theme = t; sb.save(); sb.applyTheme(t); }; return b; };
+  const tg = { buttons: ['girl', 'boy', 'lamp', 'modern'].map(btn), querySelector: s => tg.buttons.find(b => s === '[data-t=cosmos]' && b.dataset.t === 'cosmos') || null, querySelectorAll: () => tg.buttons, append: b => tg.buttons.push(b) };
+  const sb = {
+    matchMedia: () => ({ matches: false, addEventListener() {} }), performance, setTimeout: f => f(),
+    localStorage: { getItem: () => JSON.stringify({ theme: 'modern', cosmos: true }) },
+    MutationObserver: class { observe() {} },
+    document: { readyState: 'complete', documentElement: { dataset }, querySelector: s => s === '.tg' ? tg : null,
+      createElement: n => n === 'canvas' ? canvas() : Object.assign(btn(''), { type: '', set innerHTML(v) { this.html = v; } }) },
+    console: { error: (...a) => errors.push(a.join(' ')) },
+    cfg: { theme: 'modern', cosmos: true }, save: () => saved.push({ ...sb.cfg }), applyTheme: t => { dataset.theme = t; },
+  };
+  sb.window = sb;
+  vm.runInNewContext(fs.readFileSync(path.join(root, 'server', 'public', 'pet-modern.js'), 'utf8'), sb);
+  const laptop = sb.PCModern;
+  vm.runInNewContext(js, sb);
+  /* флаг темы ставится ещё до отрисовки — из сохранённых настроек */
+  assert.equal(dataset.cosmos, '');
+  const P = sb.PCModern;
+  assert.equal(P.laptop, laptop);
+  assert.deepEqual([...P.box], [...laptop.box], 'кадр тот же, что у ноутбука — размер в панели не меняется');
+
+  /* каждое состояние компьютера (из index.html) рисуется без ошибок, и у каждого — своя фигура или эффект */
+  const block = src.slice(src.indexOf('const S={'), src.indexOf('/* ================= КАДР ================='));
+  const states = [...block.matchAll(/^ ([a-z0-9]+):\{/gm)].map(x => x[1]);
+  assert.ok(states.length > 50, 'состояний ' + states.length);
+  const main = canvas(); main.width = 115; main.height = 100;
+  const g = main.getContext();
+  const forms = new Set();
+  let T = 0;
+  for (const cur of states) {
+    for (let i = 0; i < 12; i++) {
+      T += 0.05;
+      P.draw(g, { d: { bx: 0, by: -3, sx: 1, sy: 1, rot: 0.03, face: { mo: 0.6 }, thought: 1, rainCloud: i === 3 ? 1 : 0 }, st: {}, t: i * 0.05, T, dt: 0.05, cur,
+        TH: i > 6 ? ['#1a0e04', '#5c3409', '#c27415', '#ffb238', '#fff1c9'] : ['#0e0e10', '#3a3a44', '#8f8fa0', '#d8d8e6', '#ffffff'], THEMES: { white: ['#0e0e10', '#3a3a44', '#8f8fa0', '#d8d8e6', '#ffffff'], black: [] },
+        live: {}, keys: new Float32Array(64), look: { x: 0, y: 0 }, power: 1, shake: i === 2 ? 1 : 0,
+        PS: ['heart', 'star', 'q', 'bang', 'word', 'glyph', 'ring', 'spark', 'rocket', 'smoke', 'steam', 'confetti', 'note', 'drop', 'rain', 'z', 'plane', 'other'].map((type, k) => ({ type, x: 100 + k, y: 90, life: 0.5, max: 1, w: 'ХА', ch: '1', col: '#fff', seed: 0.3, vx: 1, vy: -1 })) });
+    }
+    const d = P.dbg();
+    assert.equal(d.cur, cur);
+    forms.add(d.form);
+  }
+  assert.ok(forms.size >= 12, 'фигур ' + [...forms].join(','));
+  assert.equal(P.hit(128, 120, { bx: 0, by: 0 }), 'pc');
+  const boot = canvas(); P.mirror(boot.getContext());
+  assert.equal(boot.width, 76);
+  assert.deepEqual(errors, []);
+
+  /* карточка «Космос» в настройках: выбор ставит флаг (тема остаётся «Современной»), любая другая тема его снимает */
+  const cz = tg.buttons.find(b => b.dataset.t === 'cosmos');
+  assert.ok(cz, 'карточки «Космос» нет');
+  assert.equal(cz.on, true);
+  tg.buttons.find(b => b.dataset.t === 'girl').onclick();
+  assert.equal(dataset.cosmos, undefined); assert.equal(sb.cfg.cosmos, undefined); assert.equal(dataset.theme, 'girl'); assert.equal(cz.on, false);
+  cz.onclick();
+  assert.equal(dataset.cosmos, ''); assert.equal(dataset.theme, 'modern');
+  assert.deepEqual(saved.at(-1), { theme: 'modern', cosmos: true });
+  assert.equal(cz.on, true); assert.equal(tg.buttons.find(b => b.dataset.t === 'modern').on, false);
+  /* без флага кадр снова рисует ноутбук «Современной» */
+  tg.buttons.find(b => b.dataset.t === 'modern').onclick();
+  P.draw(g, { d: { bx: 0, by: 0, sx: 1, sy: 1, rot: 0, face: {} }, st: {}, t: 1, T: T + 1, dt: 0.05, cur: 'idle', TH: ['#000', '#333', '#666', '#ccc', '#fff'], THEMES: { white: [], black: [] }, live: {}, keys: new Float32Array(64), PS: [], look: { x: 0, y: 0 }, power: 1 });
+  assert.ok('lid' in P.dbg(), 'в «Современной» должен рисоваться ноутбук');
+  assert.deepEqual(errors, []);
+});
+
 test('в index.html нет браузерного агента: модель зовёт только сервер', () => {
   const src = fs.readFileSync(path.join(here, '..', '..', 'index.html'), 'utf8');
   assert.ok(src.length < 700 * 1024, 'index.html весит ' + src.length);
