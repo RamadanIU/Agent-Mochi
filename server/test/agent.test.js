@@ -381,6 +381,13 @@ test('view_image: картинка с диска приходит модели �
   assert.match(last, /Ошибка: note\.txt: не PNG, JPEG, GIF или WebP/);
   const tools = evs.filter(e => e.ev === 'log' && e.d.kind === 'tool' && e.d.state !== 'run').map(e => e.d);
   assert.deepEqual(tools.map(t => [t.label, t.state]), [['Смотрю картинку: pic.png', 'ok'], ['Смотрю картинку: note.txt', 'bad']]);
+  /* журнал шагов показывает, что именно посмотрела модель: у удачного шага — копия картинки */
+  assert.match(tools[0].fid, /^[0-9a-f]{24}$/);
+  assert.equal(tools[1].fid, undefined);
+  const im = await c('/api/files/' + tools[0].fid);
+  assert.equal(im.status, 200);
+  assert.equal(im.headers.get('content-type'), 'image/png');
+  assert.deepEqual(Buffer.from(await im.arrayBuffer()), png);
   /* картинка ушла модели целиком, а в системной подсказке есть про view_image */
   const req = model.calls.at(-1).body;
   assert.equal(req.messages.at(-1).content.find(x => x.type === 'image_url').image_url.url, 'data:image/png;base64,' + png.toString('base64'));
