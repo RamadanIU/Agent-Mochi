@@ -1484,6 +1484,13 @@ export class Chat extends EventEmitter {
       const r = await fileCmd({ fop: 'image', path: String(a.path), cwd: this.doc.v.cwd || userDir(this.u) }, sig);
       if (r.err) return 'Ошибка: ' + r.err;
       imgs.push({ at: r.text, part: { type: 'image_url', image_url: { url: 'data:' + r.type + ';base64,' + r.data } } });
+      /* копия — для журнала шагов: там видно, что именно посмотрела модель (удаляется вместе с чатом) */
+      if (entry) try {
+        const ext = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' }[r.type] || 'png';
+        const base = String(a.path).split('/').pop() || 'image';
+        const st = await storeFile(this.u, new RegExp('\\.(' + (ext === 'jpg' ? 'jpe?g' : ext) + ')$', 'i').test(base) ? base : base + '.' + ext, Buffer.from(r.data, 'base64'), { vi: 1 });
+        entry.fid = st.fid;
+      } catch {}
       return 'Картинка ' + r.text + ' открыта — она в следующем сообщении.';
     }
     if (nm === 'send_file') {
