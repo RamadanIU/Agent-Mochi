@@ -1167,6 +1167,8 @@
 :root[data-theme=modern] .ins-tb{padding:5px 8px 5px 4px;margin-left:-4px;border-radius:8px}
 @media(hover:hover){:root[data-theme=modern] button.ins-tb:hover{background:var(--s2)}}
 :root[data-theme=modern] button.ins-tb:focus-visible{outline:2px solid var(--hi);outline-offset:0}
+:root[data-theme=modern] .ins-img{border:1px solid var(--bd);border-radius:10px;overflow:hidden;box-shadow:none;background:var(--s2)}
+:root[data-theme=modern] .ins-img:focus-visible{outline:2px solid var(--hi)}
 :root[data-theme=modern] .ins-mk{margin-top:4px}
 :root[data-theme=modern] li[data-s=run] .ins-mk{background:var(--warn);border-radius:50%}
 :root[data-theme=modern] .ins-pre{padding:8px 10px;border-radius:8px;background:var(--s2);box-shadow:none;font:400 12px/1.5 var(--mono)}
