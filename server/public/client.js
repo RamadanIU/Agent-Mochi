@@ -31,7 +31,8 @@ css.textContent = `
 #p-srv .tgs{display:block;margin:12px 4px 0;font-size:10px;line-height:1.7;color:var(--fg);text-transform:none}
 #p-srv .tgs a{color:var(--acc);word-break:break-all}
 #p-srv .row2{display:flex;gap:14px;flex-wrap:wrap;margin-top:16px}
-#p-srv .row2 .pbtn{flex:1 1 200px;width:auto}
+#p-srv .row2 .pbtn{flex:1 1 140px;width:auto}
+#p-srv .pbtn.xgo{margin-top:16px}
 #p-srv .note{display:block;margin-top:18px;font-size:9px;line-height:1.7;color:var(--mut);word-break:break-all}
 [data-act=sretry] .pi{--ico:var(--i-restore)}
 .snote .ea{justify-content:center;margin-top:10px}
@@ -782,6 +783,7 @@ openSet = function (p) {
     $('#c-key').value = '';
     refreshPane();
     saLoad();
+    window.tidySet && tidySet();
   })();
 };
 
@@ -791,10 +793,11 @@ openSet = function (p) {
 const saG = document.createElement('div');
 saG.className = 'grp'; saG.dataset.i = 'sub';
 saG.innerHTML = `<h3 class="gh">Субагенты</h3>
-<label class="f">Провайдер по умолчанию<select id="sa-prov"></select></label>
-<div class="f"><span id="sa-ml">Модель по умолчанию</span><button class="mpb" id="sa-pick" type="button" aria-haspopup="dialog" aria-labelledby="sa-ml sa-pick"><span class="mpb-n"></span><span class="mpb-s"></span></button></div><select id="sa-model" hidden></select><small id="sah" role="status"></small>
-<button class="wl" id="sa-ref" type="button">Обновить список моделей</button>
-<label class="f">Шагов у субагента, не больше<input id="sa-steps" type="number" min="1" max="500" step="1" inputmode="numeric"></label>`;
+<small class="qn">Субагенты — помощники, которым Personal Computer поручает отдельные части задачи. Здесь — их провайдер, модель и лимит шагов по умолчанию. Сохраняется сразу и действует со следующего вызова.</small>
+<label class="f">Провайдер<select id="sa-prov"></select></label>
+<div class="f"><span id="sa-ml">Модель</span><button class="mpb" id="sa-pick" type="button" aria-haspopup="dialog" aria-labelledby="sa-ml sa-pick"><span class="mpb-n"></span><span class="mpb-s"></span></button></div><select id="sa-model" hidden></select><small id="sah" role="status"></small>
+<button class="wl" id="sa-ref" type="button">Обновить список</button>
+<label class="f">Лимит шагов<input id="sa-steps" type="number" min="1" max="500" step="1" inputmode="numeric"></label>`;
 $('#p-ai .grp[data-i=steps]').after(saG);
 let saT = 0, saList = [];
 const saH = (t, st) => { const h = $('#sah'); h.textContent = t || ''; if (st) h.dataset.s = st; else delete h.dataset.s; };
@@ -895,7 +898,7 @@ $('#c-save').onclick = async () => {
     srvSet = await api('api/settings', { method: 'PUT', json: body }); mirror(); save();
     $('#dlg').close();
     const w = $('#msgs .empty'); if (w && !w.dataset.cleared) { w.remove(); welcomeS(); }
-  } catch (e) { stab('ai'); const h = $('#mh'); h.textContent = 'Не сохранилось: ' + e.message; h.dataset.s = 'err'; }
+  } catch (e) { stab('ai'); const h = $('#mh'); window.grpShow && grpShow(h); h.textContent = 'Не сохранилось: ' + e.message; h.dataset.s = 'err'; }
 };
 /* Qwen и DeepSeek: умеет ли выбранная модель размышлять — переключатель следует за моделью (must — без размышления не работает) */
 let qwInfo = {};
@@ -2449,9 +2452,10 @@ fAcct.body.innerHTML = `<div class="acct" id="s-acct">…</div>
 <div class="row2"><button class="pbtn" type="button" id="s-out"><span>Выйти</span></button><button class="pbtn" type="button" id="s-outall"><span>Выйти везде</span></button></div>
 <small class="note" id="s-note"></small>`;
 fTg.body.innerHTML = `<span class="tgs" id="s-tg">…</span>
-<label class="f" id="s-tokf">Токен бота от @BotFather<input id="s-tok" type="password" autocomplete="off" spellcheck="false" placeholder="123456789:AA…"></label>
+<label class="f" id="s-tokf">Токен бота<input id="s-tok" type="password" autocomplete="off" spellcheck="false" placeholder="123456789:AA…"></label>
 <div class="row2" id="s-tgb"></div>
-<div class="f" id="s-ntf" hidden>Уведомления в Telegram<div class="seg" id="s-nt" role="radiogroup"><button type="button" data-v="away">Когда меня нет</button><button type="button" data-v="always">Всегда</button><button type="button" data-v="off">Никогда</button></div></div>`;
+<small class="note" id="s-tgn"></small>
+<div class="f" id="s-ntf" hidden>Уведомления<div class="seg" id="s-nt" role="radiogroup"><button type="button" data-v="away">Когда меня нет</button><button type="button" data-v="always">Всегда</button><button type="button" data-v="off">Никогда</button></div></div>`;
 pane.append(fAcct, fTg);
 lxPane.append(pane);
 const tgBtn = (txt, fn) => { const b = document.createElement('button'); b.className = 'pbtn'; b.type = 'button'; b.innerHTML = '<span></span>'; b.firstChild.textContent = txt; b.onclick = fn; return b; };
@@ -2462,25 +2466,27 @@ async function refreshPane() {
     api('api/access').then(i => { accState(i); if (accBusy(i)) accTick(); }).catch(() => {});
     pxLoad();
     akLoad();
-    $('#s-acct').textContent = a.user.name + (a.user.admin ? ' · администратор' : '') + ' · сессий: ' + a.sessions;
+    $('#s-acct').textContent = a.user.name + (a.user.admin ? ' · администратор' : '');
     foldMeta(fAcct, a.user.name + (a.user.admin ? ' · админ' : ''));
     $('#s-inv').hidden = !a.user.admin;
-    $('#s-note').textContent = 'Рабочая папка на сервере: ' + a.work + (a.users ? ' · пользователей: ' + a.users.length : '');
+    $('#s-note').textContent = 'Открытых сессий (входов): ' + a.sessions + '. «Выйти везде» закрывает все, кроме новой.\nРабочая папка на сервере: ' + a.work + (a.users ? '\nПользователей: ' + a.users.length : '') + '\nPersonal Computer продолжает работать на сервере и после выхода.';
     const s = $('#s-tg'), bb = $('#s-tgb'); bb.innerHTML = '';
     $('#s-tokf').hidden = t.connected; $('#s-ntf').hidden = !t.connected;
     foldMeta(fTg, !t.connected ? 'не подключён' : t.error ? 'ошибка' : '@' + t.bot + (t.linked ? '' : ' · не привязан'), t.connected && !!t.error);
     if (!t.connected) {
-      s.textContent = 'Не подключён. Создай бота у @BotFather (/newbot) и вставь токен — или просто попроси в чате: «подключи Telegram».';
+      s.textContent = 'Не подключён';
+      $('#s-tgn').textContent = 'Telegram — управление Personal Computer и уведомления в телефоне.\nКак подключить: в Telegram открой @BotFather, отправь /newbot, придумай имя — он пришлёт токен. Вставь его в поле «Токен бота» и нажми «Подключить».\nИли просто попроси в чате: «подключи Telegram».';
       bb.append(tgBtn('Подключить', async () => {
         try { await post('api/telegram', { token: $('#s-tok').value.trim() }); $('#s-tok').value = ''; refreshPane(); }
         catch (e) { s.textContent = 'Не получилось: ' + e.message; }
       }));
     } else {
       s.innerHTML = '';
+      $('#s-tgn').textContent = 'Бот принимает задачи и присылает ответы. «Уведомления» — когда писать в Telegram о готовых задачах: только когда ты не в браузере, всегда или никогда.\n«Привязать заново» — новая ссылка, если бот должен слушаться другой аккаунт Telegram.';
       const line = document.createElement('span');
       line.textContent = 'Бот @' + t.bot + (t.linked ? ' · привязан к @' + t.tgUser : ' · ещё не привязан') + (t.error ? ' · ' + t.error : '');
       s.append(line);
-      if (!t.linked && t.link) { s.append(document.createElement('br'), 'Открой ссылку и нажми «Старт»: '); const l = document.createElement('a'); l.href = t.link; l.target = '_blank'; l.rel = 'noopener'; l.textContent = t.link; s.append(l); }
+      if (!t.linked && t.link) { s.append(document.createElement('br'), 'Открой и нажми «Старт»: '); const l = document.createElement('a'); l.href = t.link; l.target = '_blank'; l.rel = 'noopener'; l.textContent = t.link; s.append(l); }
       bb.append(tgBtn(t.linked ? 'Привязать заново' : 'Новая ссылка', async () => { await post('api/telegram/link'); refreshPane(); }));
       bb.append(tgBtn('Отключить', async () => {
         if (!await ask('Telegram', 'Отключить бота от Personal Computer? Управление и уведомления перестанут работать.', null, 'Отключить')) return;
@@ -2712,7 +2718,7 @@ function seenBuild(b) {
 /* настройки → Сервер → «Обновления» */
 const fUpd = fold('upd', 'Обновления');
 fUpd.body.innerHTML = `<span class="tgs" id="s-upd">…</span>
-<div class="row2"><button class="pbtn" type="button" id="s-updc"><span>Проверить обновления</span></button><button class="pbtn" type="button" id="s-updgo" hidden><span>Обновить</span></button></div>
+<div class="row2"><button class="pbtn" type="button" id="s-updc"><span>Проверить</span></button><button class="pbtn" type="button" id="s-updgo" hidden><span>Обновить</span></button></div>
 <small class="note" id="s-updn"></small>`;
 pane.append(fUpd);
 function updState(i) {
@@ -2721,17 +2727,20 @@ function updState(i) {
   const st = i.status, on = !!(i.admin && i.available);
   $('#set').classList.toggle('upd', on); lxTab.classList.toggle('upd', on);
   const busy = st.state === 'running' || st.state === 'queued';
-  const lines = [i.known ? 'Стоит версия ' + ver(i.current, i.current.date || i.current.installed) : 'Неизвестно, какая версия стоит: Personal Computer установлен без сведений о сборке.'];
-  if (busy) lines.push('Сейчас идёт обновление…');
-  else if (i.available) lines.push('Есть новая версия: ' + ver(i.latest) + (i.changes.length ? ' · ' + plural(i.changes.length, 'изменение', 'изменения', 'изменений') + (i.more ? ' и больше' : '') : ''));
-  else if (i.available === false) lines.push('Это последняя версия ✓');
-  if (i.error) lines.push('Не получилось проверить: ' + i.error);
-  if (i.checked) lines.push('Проверено ' + ago(i.checked) + '.');
-  else if (i.known && !i.error) lines.push('Ещё не проверял.');
+  const lines = [i.known ? 'Версия ' + ver(i.current, i.current.date || i.current.installed) : 'Версия неизвестна'];
+  if (busy) lines.push('Идёт обновление…');
+  else if (i.available) lines.push('Есть новая: ' + ver(i.latest));
+  else if (i.available === false) lines.push('Последняя версия ✓');
+  if (i.error) lines.push('Не проверить: ' + i.error);
   $('#s-upd').textContent = lines.join('\n'); $('#s-upd').style.whiteSpace = 'pre-line';
   $('#s-updgo').hidden = !(i.admin && i.ready && (busy || i.available || (i.available === null && i.latest)));
   $('#s-updgo span').textContent = busy ? 'Показать ход' : 'Обновить';
-  $('#s-updn').textContent = !i.admin ? 'Обновляет администратор сервера.' : !i.ready ? 'Чтобы обновлять из браузера, один раз выполни на сервере «sudo personalcomputer update» — она поставит службу обновления.' : 'Personal Computer проверяет GitHub раз в 6 часов и сам предложит обновиться. Откуда берётся код: ' + (i.repo || '?') + (i.ref && i.ref !== 'HEAD' ? ' (ветка ' + i.ref + ')' : '') + '.';
+  $('#s-updn').textContent = [
+    !i.known ? 'Personal Computer установлен без сведений о сборке — после первого обновления версия будет видна.' : '',
+    i.available && i.changes.length ? 'В новой версии ' + plural(i.changes.length, 'изменение', 'изменения', 'изменений') + (i.more ? ' и больше' : '') + ' — список откроется по кнопке «Обновить».' : '',
+    i.checked ? 'Проверено ' + ago(i.checked) + '.' : i.known && !i.error ? 'Ещё не проверял.' : '',
+    !i.admin ? 'Обновляет администратор сервера.' : !i.ready ? 'Чтобы обновлять из браузера, один раз выполни на сервере «sudo personalcomputer update» — она поставит службу обновления.' : 'Personal Computer сам проверяет GitHub раз в 6 часов и предложит обновиться. Откуда берётся код: ' + (i.repo || '?') + (i.ref && i.ref !== 'HEAD' ? ' (ветка ' + i.ref + ')' : '') + '.',
+  ].filter(Boolean).join('\n');
   foldMeta(fUpd, busy ? 'обновляется…' : i.available ? 'есть новая' : i.available === false ? 'последняя' : i.error ? 'не проверить' : i.current && i.current.commit || '', !busy && !i.available && !!i.error);
   fUpd.querySelector(':scope>summary>.fm').classList.toggle('new', !!(busy || i.available));
 }
@@ -2769,10 +2778,10 @@ function accState(i) {
   const line = (t, cls) => { if (box.childNodes.length) box.append('\n'); box.append(cls ? el('span', cls, t) : t); };
   if (busy) line(st.want === 'on' ? 'Даю агенту root… Исполнитель команд и терминал перезапускаются.' : st.want === 'off' ? 'Забираю root… Исполнитель команд и терминал перезапускаются.' : 'Переключаю доступ…');
   else if (i.root) {
-    box.append(el('b', null, 'Полный доступ: root')); box.append(' — sudo без пароля. Агент ставит пакеты, настраивает службы, правит /etc.');
-    if (i.mode === 'off') line('Права дал не Personal Computer: sudo для ' + i.user + ' настроен на сервере вручную.');
+    box.append(el('b', null, 'Полный доступ: root'));
+    if (i.mode === 'off') line('sudo настроен на сервере вручную');
   } else {
-    line('Обычный пользователь ' + i.user + ': без root, только свои папки и то, что разрешено всем.');
+    line('Обычный пользователь');
     if (i.mode === 'on') line('Root включён, но sudo у агента сейчас не работает. Включи ещё раз или выполни на сервере: sudo personalcomputer root on', 'bad');
   }
   if (!busy && st.state === 'failed') line('Не получилось: ' + (st.error || 'ошибка'), 'bad');
@@ -2784,8 +2793,8 @@ function accState(i) {
   $('#s-accn').textContent = !i.admin ? 'Доступ агента меняет администратор сервера.'
     : !i.ready ? 'Переключатель заработает после «sudo personalcomputer update» на сервере. Сразу — командой там же: sudo personalcomputer root ' + (i.root ? 'off' : 'on') + '.'
     : st.state === 'queued' && Date.now() - st.since > 30e3 ? 'Служба на сервере пока не взяла запрос. Проверь её: «systemctl status personalcomputer-access.path» (на Alpine — «rc-service personalcomputer-updater status») или переключи командой: sudo personalcomputer root ' + (st.want || 'on') + '.'
-    : i.root ? 'Терминал: sudo -i — root-оболочка. Забрать root можно в любой момент; то, что агент уже поменял в системе, останется как есть.'
-    : 'Полный доступ — как у администратора сервера: sudo без пароля, системные пакеты, службы, файлы в /etc. Включается с паролем от Personal Computer.';
+    : i.root ? 'Root — sudo без пароля: агент ставит пакеты, настраивает службы, правит /etc.' + (i.mode === 'off' ? ' Права дал не Personal Computer: sudo для ' + i.user + ' настроен на сервере вручную.' : '') + '\nВ терминале: sudo -i — root-оболочка.\nЗабрать root можно в любой момент; то, что агент уже поменял в системе, останется как есть.'
+    : 'Сейчас агент — обычный пользователь ' + i.user + ': без root, только свои папки и то, что разрешено всем.\nПолный доступ — как у администратора сервера: sudo без пароля, системные пакеты, службы, файлы в /etc. Включается с паролем от Personal Computer.';
   foldMeta(fAcc, busy ? 'переключается…' : i.root ? 'root' : 'без root', !busy && st.state === 'failed');
   fAcc.querySelector(':scope>summary>.fm').classList.toggle('root', !busy && !!i.root);
 }
@@ -2925,13 +2934,14 @@ function pxRender(i) {
   /* что сейчас */
   const box = el('span', 'tgs'); box.id = 's-px';
   const line = (t, cls) => { if (box.childNodes.length) box.append('\n'); box.append(cls ? el('span', cls, t) : t); };
-  if (!i.on) line(i.servers.length ? 'Выключен: сервер ходит в интернет напрямую.' + (act ? ' Выбран «' + act.name + '».' : '') : 'Не настроен. Вставь ключ vless://, vmess://, trojan://, ss://, hysteria2://, socks5:// или ссылку на подписку — и включи.');
+  const why = ['Прокси — чтобы сервер выходил в интернет через другой адрес или страну: модель, поиск, Telegram, команды агента.'];
+  if (!i.on) { line(i.servers.length ? 'Выключен' + (act ? ' · выбран «' + act.name + '»' : '') : 'Не настроен'); why.push(i.servers.length ? 'Сейчас сервер ходит в интернет напрямую.' : 'Как включить: вставь ключ vless://, vmess://, trojan://, ss://, hysteria2://, socks5:// или ссылку на подписку, нажми «Добавить» и включи «Через прокси».'); }
   else if (st.state === 'starting') line('Запускаю прокси…');
-  else if (st.state === 'ok' && act) { box.append('Работает через '); box.append(el('b', null, '«' + act.name + '»')); box.append(' — ' + act.desc + (st.mode === 'direct' ? ' (без Xray, напрямую из сервера)' : '')); if (act.test) line(pxRes(act.test), act.test.ok ? null : 'bad'); }
-  else { line('Не работает: ' + (st.err || 'ошибка'), 'bad'); line('Пока прокси не заработает, запросы через него не уходят никуда — в том числе напрямую. Выбери другой сервер или выключи прокси.'); }
-  if (!i.core) line('Ядра Xray на сервере нет: без него работают только socks5:// и http://. Обнови Personal Computer — установщик поставит Xray.');
+  else if (st.state === 'ok' && act) { box.append('Работает: '); box.append(el('b', null, '«' + act.name + '»')); if (st.mode === 'direct') why.push('«' + act.name + '» работает без Xray, напрямую из сервера.'); if (act.test) line(pxRes(act.test), act.test.ok ? null : 'bad'); }
+  else { line('Не работает: ' + (st.err || 'ошибка'), 'bad'); why.push('Пока прокси не заработает, запросы через него не уходят никуда — в том числе напрямую. Выбери другой сервер или выключи прокси.'); }
+  if (!i.core) { line('Нет ядра Xray', 'bad'); why.push('Ядра Xray на сервере нет: без него работают только socks5:// и http://. Обнови Personal Computer — установщик поставит Xray.'); }
   b.append(box);
-  if (adm) b.append(pxSw('Через прокси', 'Запросы сервера идут через выбранный ниже сервер', i.on, v => pxPut({ on: v })));
+  if (adm) b.append(pxSw('Через прокси', 'Запросы сервера идут через выбранный ниже сервер. Что именно — в «Что идёт через прокси».', i.on, v => pxPut({ on: v })));
   /* серверы: свои, потом по подпискам */
   if (i.servers.length) {
     const lst = el('div', 'pxl'); lst.setAttribute('role', 'radiogroup'); lst.setAttribute('aria-label', 'Серверы прокси');
@@ -2976,11 +2986,11 @@ function pxRender(i) {
     b.append(lst);
   }
   if (adm) {
-    const f = el('label', 'f', 'Ключ или подписка'), t = el('textarea');
+    const f = el('label', 'f', 'Добавить сервер'), t = el('textarea');
     t.id = 's-pxk'; t.rows = 3; t.spellcheck = false; t.autocomplete = 'off'; t.setAttribute('autocapitalize', 'off'); t.value = draft;
     t.placeholder = 'vless://…  vmess://…  trojan://…  ss://…  hysteria2://…  socks5://…  или https://… (подписка)';
     t.oninput = () => { pxDraft = t.value; };
-    f.append(t); b.append(f);
+    f.append(t); b.append(f, el('small', 'hint', 'Ключ одного сервера (vless://, vmess://, trojan://, ss://, hysteria2://, socks5://, http://) или ссылка на подписку https://… — тогда добавятся все её серверы. Можно несколько ключей, по одному в строке.'));
     const rw = el('div', 'row2');
     rw.append(pxBtn('Добавить', async () => {
       const v = t.value.trim(); if (!v) { pxSay('Вставь ключ или ссылку на подписку'); t.focus(); return; }
@@ -3002,14 +3012,14 @@ function pxRender(i) {
   if (adm) {
     const U = fold('px:use', 'Что идёт через прокси', PX_USE.filter(([k]) => i.use[k]).length + ' из ' + PX_USE.length);
     for (const [k, title, sub] of PX_USE) U.body.append(pxSw(title, sub, !!i.use[k], v => pxPut({ use: { [k]: v } }, true)));
-    const bf = el('label', 'f', 'Без прокси: домены и адреса через запятую или с новой строки'), bt = el('textarea');
+    const bf = el('label', 'f', 'Без прокси'), bt = el('textarea');
     bt.id = 's-pxby'; bt.rows = 2; bt.spellcheck = false; bt.setAttribute('autocapitalize', 'off'); bt.value = by ?? i.bypass; bt.placeholder = 'example.com, *.corp.lan, 203.0.113.0/24';
-    bf.append(bt); U.body.append(bf);
+    bf.append(bt); U.body.append(bf, el('small', 'hint', 'Домены и адреса, которые всегда идут напрямую: через запятую или с новой строки. Локальные адреса — localhost, 127.x, 10.x, 172.16–31.x, 192.168.x, *.local и имена без точки (свой Ollama, LM Studio) — идут напрямую и без этого списка.'));
     U.body.append(pxBtn('Сохранить исключения', async () => { await pxPut({ bypass: bt.value }, true); pxSay('Исключения сохранены', 'ok'); }, 'pbtn xgo'));
-    U.body.append(el('small', 'pxe', 'Локальные адреса — localhost, 127.x, 10.x, 172.16–31.x, 192.168.x, *.local и имена без точки (свой Ollama, LM Studio) — всегда идут напрямую.'));
     b.append(U);
   }
-  b.append(el('small', 'note', adm ? 'Ключи и подписки хранятся на сервере и в браузер не возвращаются. Подписки обновляются сами раз в 12 часов.' : 'Прокси настраивает администратор сервера.'));
+  why.push(adm ? 'Ключи и подписки хранятся на сервере и в браузер не возвращаются. Подписки обновляются сами раз в 12 часов.' : 'Прокси настраивает администратор сервера.');
+  b.append(el('small', 'note', why.join('\n')));
   foldMeta(fPx, !i.on ? 'выкл.' : st.state === 'starting' ? 'запуск…' : st.state === 'ok' ? ((act && act.test && act.test.ok && act.test.loc ? act.test.loc + ' · ' : '') + (act ? act.desc.split(' · ')[0] : '')) : st.state === 'nocore' ? 'нет Xray' : 'не работает', i.on && st.state !== 'ok' && st.state !== 'starting');
   fPx.querySelector(':scope>summary>.fm').classList.toggle('pxon', i.on && st.state === 'ok');
   $('#dlg .sbody').scrollTop = y;
@@ -3021,7 +3031,7 @@ function pxRender(i) {
    OpenAI-совместимый адрес /v1 и ключи sk-pc-…: любая программа, которая умеет OpenAI API (SDK openai, LangChain,
    Open WebUI, Cursor, n8n…), получает все провайдеры пользователя. Модель — «провайдер/модель» (список — GET /v1/models).
    Ключ показывается один раз, при создании; на сервере хранится только его хеш */
-const fApi = fold('api', 'API для других проектов');
+const fApi = fold('api', 'API для программ');
 fTg.after(fApi);
 css.textContent += `
 #dlg .fold[data-k=api]>summary::before{content:"";flex:none;width:20px;height:20px;background:var(--acc);-webkit-mask:var(--j-key) center/contain no-repeat;mask:var(--j-key) center/contain no-repeat}
@@ -3114,6 +3124,7 @@ function akSw(title, sub, on, fn) {
   l.append(s, i); return l;
 }
 const akField = (label, input) => { const l = el('label', 'f', label); l.append(input); return l; };
+const akHint = t => el('small', 'hint', t);
 
 async function akLoad() { try { akRender(await api('api/keys')); } catch (e) { if (e.status === 401) check(); } }
 function akRender(i) {
@@ -3121,13 +3132,11 @@ function akRender(i) {
   akI = i;
   const b = fApi.body, y = $('#dlg .sbody').scrollTop;
   b.innerHTML = '';
-  const box = el('span', 'tgs');
-  box.append('Любая программа, которая умеет OpenAI API (SDK openai, LangChain, Open WebUI, Cursor, n8n…), получает через этот адрес все твои провайдеры. Модель указывается как «провайдер/модель» — например ' + akDefModel(null) + '.');
-  b.append(box);
+  b.append(el('small', 'note', 'Свой OpenAI-совместимый адрес: любая программа, которая умеет OpenAI API (SDK openai, LangChain, Open WebUI, Cursor, n8n…), получает через него все твои провайдеры.\nМодель указывается как «провайдер/модель» — например ' + akDefModel(null) + '.\nКак начать: «Новый ключ» → «Создать ключ», скопируй ключ и адрес в свою программу.'));
   if (!i.enabled) b.append(el('span', 'akd bad', 'API выключен на сервере (PERSONALCOMPUTER_API=0 в /etc/personalcomputer/personalcomputer.env) — ключи создаются, но запросы не принимаются.'));
   const ep = el('div', 'ake'), epv = el('span', 'akm', akEp());
   ep.append(epv, akBtn('Копировать', () => akCopy(akEp(), 'Адрес скопирован')));
-  b.append(el('span', 'akd', 'Адрес API (base URL)'), ep);
+  b.append(el('span', 'akd', 'Адрес API'), ep);
 
   /* только что созданный ключ: виден, пока не скрыли или не ушли со страницы */
   if (akNew) {
@@ -3137,7 +3146,7 @@ function akRender(i) {
     n.append(kv);
     const ex = fold('api:new-ex', 'Примеры с этим ключом');
     for (const [t, s] of akSnippets(akNew.key, akNew.model)) ex.body.append(akCode(t, s));
-    n.append(ex, akBtn('Я сохранил ключ — скрыть', () => { akNew = null; akRender(akI); }, 'pbtn sm'));
+    n.append(ex, akBtn('Скрыть ключ', () => { akNew = null; akRender(akI); }, 'pbtn sm'));
     b.append(n);
   }
 
@@ -3147,12 +3156,12 @@ function akRender(i) {
     const F = fold('api:' + k.id, k.name, (k.off ? 'выкл. · ' : k.expired ? 'истёк · ' : '') + (k.stats.req ? plural(k.stats.req, 'запрос', 'запроса', 'запросов') : 'не использовался'), bad);
     F.body.append(el('span', 'akd', k.hint + ' · создан ' + dday(k.created) + (k.last ? ' · последний запрос ' + ago(k.last) : '') + (k.exp ? ' · ' + (k.expired ? 'истёк ' : 'действует до ') + dday(k.exp) : ' · бессрочный')));
     if (k.stats.req) F.body.append(el('span', 'akd', 'Запросов ' + k.stats.req + (k.stats.err ? ' (ошибок ' + k.stats.err + ')' : '') + ' · токенов ≈' + akNum(k.stats.in) + ' на входе, ≈' + akNum(k.stats.out) + ' на выходе'));
-    F.body.append(akSw('Ключ включён', 'Выключенный ключ не принимается, но его можно включить обратно', !k.off, async v => { akRender((await api('api/keys/' + k.id, { method: 'PATCH', json: { off: !v } }))); akSay(v ? 'Ключ «' + k.name + '» включён' : 'Ключ «' + k.name + '» выключен', 'ok'); }));
+    F.body.append(akSw('Ключ включён', 'Выключенный ключ не принимается, но его можно включить обратно.', !k.off, async v => { akRender((await api('api/keys/' + k.id, { method: 'PATCH', json: { off: !v } }))); akSay(v ? 'Ключ «' + k.name + '» включён' : 'Ключ «' + k.name + '» выключен', 'ok'); }));
     const nm = inp('название'); nm.value = k.name;
     const md = akModelInput(k.model);
     const pv = akProvs(k.providers);
     const rpm = inp('0 — без лимита'); rpm.type = 'number'; rpm.min = '0'; rpm.value = k.rpm || '';
-    F.body.append(akField('Название', nm), akField('Модель по умолчанию (для model: «default» или без model)', md), akField('Провайдеры — ничего не отмечено: все', pv), akField('Лимит запросов в минуту', rpm));
+    F.body.append(akField('Название', nm), akField('Модель по умолчанию', md), akHint('Берётся, когда программа пишет model: «default» или не указывает модель.'), akField('Провайдеры', pv), akHint('Ничего не отмечено — ключу доступны все провайдеры.'), akField('Запросов в минуту', rpm));
     const row = el('div', 'row2');
     row.append(akBtn('Сохранить', async () => {
       akRender(await api('api/keys/' + k.id, { method: 'PATCH', json: { name: nm.value, model: md.value, providers: pv.value(), rpm: +rpm.value || 0 } }));
@@ -3172,7 +3181,7 @@ function akRender(i) {
     }
     const ex = fold('api:' + k.id + ':ex', 'Примеры');
     for (const [t, s] of akSnippets('', akDefModel(k))) ex.body.append(akCode(t, s));
-    ex.body.append(el('span', 'akd', 'Вместо sk-pc-… подставь свой ключ: он показывался один раз, при создании.'));
+    ex.body.append(el('small', 'note', 'Вместо sk-pc-… подставь свой ключ: он показывался один раз, при создании.'));
     F.body.append(ex);
     b.append(F);
   }
@@ -3182,7 +3191,7 @@ function akRender(i) {
     const N = fold('api+', 'Новый ключ'), nm = inp('например: мой бот'), md = akModelInput(''), pv = akProvs([]);
     const rpm = inp('0 — без лимита'); rpm.type = 'number'; rpm.min = '0';
     const days = inp('0 — бессрочно'); days.type = 'number'; days.min = '0';
-    N.body.append(akField('Название', nm), akField('Модель по умолчанию (необязательно)', md), akField('Провайдеры — ничего не отмечено: все', pv), akField('Лимит запросов в минуту', rpm), akField('Срок действия, дней', days));
+    N.body.append(akField('Название', nm), akField('Модель по умолчанию', md), akHint('Необязательно. Берётся, когда программа пишет model: «default» или не указывает модель.'), akField('Провайдеры', pv), akHint('Ничего не отмечено — ключу доступны все провайдеры.'), akField('Запросов в минуту', rpm), akField('Срок, дней', days));
     N.body.append(akBtn('Создать ключ', async () => {
       const r = await post('api/keys', { name: nm.value, model: md.value, providers: pv.value(), rpm: +rpm.value || 0, days: +days.value || 0 });
       akNew = { key: r.key, name: r.row.name, model: akDefModel(r.row) };
@@ -3212,7 +3221,7 @@ function akRender(i) {
   if (akModels) fill(akModels);
   MF.addEventListener('toggle', () => { if (MF.open && !akModels) load(false); });
   if (MF.open && !akModels) load(false);
-  MF.body.append(ml, akBtn('Обновить список', () => load(true), 'pbtn sm'), el('span', 'akd', 'Нажми на модель — её id скопируется. Суффикс «:thinking» включает размышления; reasoning_effort в запросе — тоже.'));
+  MF.body.append(ml, akBtn('Обновить список', () => load(true), 'pbtn sm'), el('small', 'note', 'Нажми на модель — её id скопируется. Суффикс «:thinking» включает размышления; reasoning_effort в запросе — тоже.'));
   b.append(MF);
 
   const msg = el('small', 'xmsg'); msg.id = 's-akm'; msg.setAttribute('role', 'status'); b.append(msg); akSay(...akMsgT);
@@ -3249,7 +3258,7 @@ const tl = document.createElement('section');
 tl.className = 'spane'; tl.id = 'p-tl'; tl.hidden = true; tl.setAttribute('role', 'tabpanel'); tl.setAttribute('aria-labelledby', 't-tl');
 $('#dlg .sbody').append(tl);
 css.textContent += `
-#p-tl .xsum{display:block;margin-top:14px;font-size:9px;line-height:1.7;color:var(--mut)}
+#p-tl .xtop{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:14px 2px 0;font-size:8px;line-height:1.7;color:var(--mut)}
 #p-tl .xmsg{display:block;margin-top:10px;font-size:9px;line-height:1.7;color:var(--err);word-break:break-word}#p-tl .xmsg:empty{display:none}#p-tl .xmsg[data-s=ok]{color:var(--ok)}
 #p-tl .xs{display:block;margin-top:10px;font-size:9px;line-height:1.6;color:var(--mut);word-break:break-word}#p-tl .xs.bad{color:var(--err)}
 #p-tl .xb{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
@@ -3285,7 +3294,10 @@ async function loadTools() {
   tl.innerHTML = '';
   const bOn = c.builtin.filter(t => t.on), live = c.mcp.filter(s => s.on && !s.lazy);
   const weight = sum(bOn, t => t.size) + sum(live, s => sum(s.tools.filter(t => t.on), t => t.size));
-  tl.append(el('small', 'xsum', 'Personal Computer видит только включённое. Сейчас описания инструментов занимают ' + tok(weight) + ' в каждом запросе.'));
+  const top = el('div', 'xtop');
+  top.append(el('span', null, 'Вес в запросе: ' + tok(weight)));
+  if (window.qmFor) top.append(qmFor('Инструменты', 'Инструменты — то, чем Personal Computer работает: команды на сервере, файлы, Telegram, субагенты, MCP-серверы и навыки.\nМодель видит только включённое. Описания включённых инструментов уходят в каждый запрос: сейчас это ' + tok(weight) + ' Выключи лишнее — запросы станут короче и дешевле.\nВсё применяется сразу, без «Сохранить».'));
+  tl.append(top);
   const msg = el('small', 'xmsg'); msg.id = 'x-msg'; msg.setAttribute('role', 'status'); msg.textContent = keep[0]; if (keep[1]) msg.dataset.s = keep[1]; tl.append(msg);
 
   /* встроенные — по группам; внутри группы с несколькими инструментами есть общий переключатель */
@@ -3296,7 +3308,7 @@ async function loadTools() {
   for (const [g, ts] of Object.entries(groups)) {
     const on = ts.filter(t => t.on), G = fold('b:' + g, g, on.length + '/' + ts.length + ' · ' + tok(sum(on, t => t.size)));
     if (ts.length > 1) G.body.append(swRow('Все', null, on.length === ts.length, v => setTools(Object.fromEntries(ts.map(t => [t.name, v])))));
-    for (const t of ts) G.body.append(swRow(TL_NAMES[t.name] || t.name, t.name + ' · ' + tok(t.size), t.on, v => setTools({ [t.name]: v })));
+    for (const t of ts) G.body.append(swRow(TL_NAMES[t.name] || t.name, 'Имя для модели: ' + t.name + '\nОписание занимает ' + tok(t.size) + ' в каждом запросе, пока инструмент включён.', t.on, v => setTools({ [t.name]: v })));
     B.body.append(G);
   }
   tl.append(B);
@@ -3320,11 +3332,11 @@ async function loadTools() {
     if (s.desc) S.body.append(el('small', 'xs', s.desc));
     if (s.err) S.body.append(el('small', 'xs bad', 'Ошибка: ' + s.err));
     S.body.append(swRow('Включён', null, s.on, v => post('api/mcp/' + s.name, { on: v }).then(loadTools)));
-    S.body.append(swRow('По запросу', 'Инструменты подключаются, только когда понадобятся в работе', s.lazy, v => post('api/mcp/' + s.name, { lazy: v }).then(loadTools)));
+    S.body.append(swRow('По запросу', 'Инструменты сервера не занимают место в каждом запросе: Personal Computer подключает их, только когда они понадобятся в работе.', s.lazy, v => post('api/mcp/' + s.name, { lazy: v }).then(loadTools)));
     if (s.tools.length) {
       const T = fold('mt:' + s.name, 'Инструменты', on.length + '/' + s.tools.length + ' · ' + tok(sum(on, t => t.size)));
       if (s.tools.length > 1) T.body.append(swRow('Все', null, on.length === s.tools.length, v => post('api/mcp/' + s.name, { tools: Object.fromEntries(s.tools.map(t => [t.name, v])) }).then(loadTools)));
-      for (const t of s.tools) T.body.append(swRow(t.name, (t.desc ? t.desc + ' · ' : '') + tok(t.size), t.on, v => post('api/mcp/' + s.name, { tools: { [t.name]: v } }).then(loadTools)));
+      for (const t of s.tools) T.body.append(swRow(t.name, (t.desc ? t.desc + '\n' : '') + 'Описание занимает ' + tok(t.size) + ' в каждом запросе, пока инструмент включён.', t.on, v => post('api/mcp/' + s.name, { tools: { [t.name]: v } }).then(loadTools)));
       S.body.append(T);
     }
     const b = el('div', 'xb');
@@ -3335,7 +3347,7 @@ async function loadTools() {
   {
     const A = fold('m+', 'Подключить сервер'), n = inp('например: github'), u = inp('https://…/mcp  или  npx -y @modelcontextprotocol/server-memory'),
       k = inp('Authorization: Bearer …   (для команды — КЛЮЧ=значение)', true), ds = inp('для чего он, коротко'), go = gobtn('Подключить');
-    A.body.append(field('Имя', n), field('Адрес или команда запуска', u), field('Заголовки / переменные окружения · по одной в строке', k), field('Описание', ds));
+    A.body.append(field('Имя', n), field('Адрес или команда', u), el('small', 'hint', 'Адрес https://… — для сервера в интернете. Команда (например npx -y …) — для сервера, который запустится прямо на твоём сервере.'), field('Ключи доступа', k), el('small', 'hint', 'По одному в строке. Для адреса — заголовки (Authorization: Bearer …), для команды — переменные окружения (КЛЮЧ=значение).'), field('Описание', ds));
     go.onclick = async () => {
       const v = u.value.trim(), http = /^https?:\/\//i.test(v), body = { name: n.value.trim(), description: ds.value.trim(), [http ? 'url' : 'command']: v };
       if (k.value.trim()) body[http ? 'headers' : 'env'] = k.value;
@@ -3344,7 +3356,7 @@ async function loadTools() {
       catch (e) { tlMsg(e.message, false, fm); } finally { go.disabled = false; }
     };
     const fm = fmsg();
-    A.body.append(go, fm, el('small', 'xs', 'Локальные серверы запускаются на сервере от имени агента (как его команды). Ключи хранятся на сервере и в браузер не возвращаются.'));
+    A.body.append(go, fm, el('small', 'xs', 'MCP-сервер добавляет Personal Computer новые инструменты: GitHub, базы данных, поиск и другие.\nЛокальные серверы запускаются на сервере от имени агента (как его команды). Ключи хранятся на сервере и в браузер не возвращаются.\nМожно и просто попросить в чате: «подключи MCP-сервер …».'));
     M.body.append(A);
   }
   tl.append(M);
@@ -3365,7 +3377,7 @@ async function loadTools() {
   }
   {
     const U = fold('k+url', 'Установить по ссылке'), u = inp('https://github.com/anthropics/skills/tree/main/skills/pdf'), n = inp('необязательно'), go = gobtn('Установить');
-    U.body.append(field('Папка или репозиторий GitHub, или URL на SKILL.md', u), field('Имя навыка (если в репозитории их несколько)', n));
+    U.body.append(field('Ссылка', u), el('small', 'hint', 'Папка или репозиторий на GitHub, или прямая ссылка на SKILL.md.'), field('Имя навыка', n), el('small', 'hint', 'Нужно, только если в репозитории несколько навыков.'));
     go.onclick = async () => {
       if (!u.value.trim()) { tlMsg('Вставь ссылку на навык', false, fm); u.focus(); return; }
       go.disabled = true; tlMsg('Скачиваю…', true, fm);
@@ -3412,6 +3424,98 @@ function skillForm(name, raw, d = $('#x-skf')) {
     d.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
 }
+
+/* ---------- настройки по полочкам ----------
+   Группы вкладок «Компьютер» и «Модель» сворачиваются, как папки «Сервера»: виден заголовок, короткий итог справа и «?».
+   Пояснения не стоят текстом в окне: подписи под переключателями, подсказки (.hint), заметки (.note, .xs, .qn) спрятаны,
+   их текст открывает «?» — у поля, к которому подсказка относится (если она стоит сразу под полем), иначе у заголовка
+   группы или папки. Ошибки (.bad, data-s=err) остаются на виду. Проход повторяется после каждой перестройки окна
+   (client.js перерисовывает папки), поэтому новые строки раскладываются так же. */
+css.textContent += `
+.grp[data-i=tts]{--ico:var(--j-chat)}.grp[data-i=stt]{--ico:var(--j-mic)}
+#dlg .grp>.gh{cursor:pointer;-webkit-user-select:none;user-select:none;transition:background-color .2s}
+#dlg .gh>.ght{flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
+#dlg .gh>.ghm{flex:1;min-width:0;margin-left:auto;text-align:right;color:var(--mut);font:7px/1.5 var(--pf);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#dlg .gh>.qm{margin:-4px 0}
+#dlg .grp>.gh::after{content:"";flex:none;width:14px;height:10px;background:var(--mut);-webkit-mask:var(--j-chev) center/contain no-repeat;mask:var(--j-chev) center/contain no-repeat;transform:rotate(180deg);transition:transform .35s var(--ezb)}
+#dlg .grp.shut>.gh::after{transform:none}
+#dlg .grp.shut{padding-bottom:0}
+#dlg .grp.shut>.gh{border-bottom-color:transparent}
+#dlg .grp.shut>:not(.gh){display:none!important}
+#dlg .grp:not(.shut)>.gh~*{animation:inP .35s var(--ez)}
+@media(hover:hover){#dlg .grp>.gh:hover{background:color-mix(in srgb,var(--acc) 7%,transparent)}#dlg .grp>.gh:hover::after{background:var(--acc)}}
+#dlg .grp>.gh:focus-visible{outline:none;box-shadow:inset 0 0 0 3px color-mix(in srgb,var(--acc) 40%,transparent)}
+#dlg .fold>summary:has(>.qa)>.ft{flex:0 1 auto}
+#dlg .fold>summary:has(>.qa)>.fm{margin-left:auto}
+#dlg .fold>summary:has(>.qa):not(:has(>.fm))::after{margin-left:auto}
+#dlg .fold>summary>.qa{margin:-4px 0}
+#dlg .f>.fl{display:flex;align-items:center;gap:8px;min-height:20px}
+#dlg .f>.fl>.qa{width:20px;height:20px;margin:-2px 0}
+#dlg .qa[hidden],#dlg .qh{display:none!important}
+#dlg .sw>span>small:not(.gm-no):not(.bad){display:none}
+`;
+{const D=$('#dlg'),NOTE='.hint,small.note,small.xs:not(.bad),small.pxe,small.qn',OPEN=new Set(['conn']);
+const paras=t=>String(t).split(/\n+/).map(x=>x.trim()).filter(Boolean).map(x=>'<p>'+esc(x)+'</p>').join('');
+const lead=e=>{for(const n of e.childNodes){const t=n.nodeType===3?n.nodeValue:n.nodeType===1&&!n.matches('.qm,small,input,select,textarea,button')?n.textContent:'';if(t&&t.trim())return t.trim()}return''};
+const qmMake=(kind,help)=>{const q=document.createElement('button');q.type='button';q.className='qm qa';q.dataset.help='@';q.setAttribute('aria-label','Подробнее');q.textContent='?';q._kind=kind;q._help=help;return q};
+/* «?» для любого места (client.js: итог вкладки «Инструменты») */
+window.qmFor=(t,text)=>qmMake('fixed',()=>({t:typeof t==='function'?t():t,h:paras(typeof text==='function'?text():text)}));
+/* группа: заголовок — кнопка, свёрнута по умолчанию (кроме «Подключения»), открытость помним до перезагрузки */
+function grpSet(g,on){g.classList.toggle('shut',!on);const h=g.querySelector(':scope>.gh');if(h)h.setAttribute('aria-expanded',on);if(g.dataset.i)on?OPEN.add(g.dataset.i):OPEN.delete(g.dataset.i)}
+window.grpShow=e=>{const g=e&&e.closest&&e.closest('.grp.shut');if(g)grpSet(g,true)};
+function grpInit(g){const h=g.querySelector(':scope>.gh');if(!h||h._t)return;h._t=1;
+  const t=document.createElement('span');t.className='ght';while(h.firstChild)t.append(h.firstChild);
+  const m=document.createElement('small');m.className='ghm';h.append(t,m);
+  h.setAttribute('role','button');h.tabIndex=0;
+  h.onclick=()=>grpSet(g,g.classList.contains('shut'));
+  h.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();h.click()}};
+  grpSet(g,OPEN.has(g.dataset.i))}
+/* «?» у поля: текст подписи оборачивается в span.fl, знак — рядом с ним */
+function fieldQ(f){let l=f.querySelector(':scope>.fl');
+  if(!l){const n=f.firstChild;if(!n)return null;if(n.nodeType===3){l=document.createElement('span');l.className='fl';f.insertBefore(l,n);l.append(n)}else l=n}
+  let q=l.querySelector(':scope>.qa');if(!q){q=qmMake('n');q._t=()=>lead(l);l.append(q)}return q}
+function headQ(c){const h=c.matches('.grp')?c.querySelector(':scope>.gh'):c.querySelector(':scope>summary');if(!h)return null;
+  let q=h.querySelector(':scope>.qa');if(q)return q;
+  const t=h.querySelector(':scope>.ght,:scope>.ft');q=qmMake('n');q._t=()=>(t||h).textContent.trim();
+  t?t.after(q):h.append(q);return q}
+function tidy(){
+  D.querySelectorAll('.grp').forEach(grpInit);
+  /* подпись под переключателем → «?» в строке */
+  D.querySelectorAll('label.sw').forEach(l=>{const s=l.querySelector(':scope>span>small');if(!s||l.querySelector(':scope>.qm'))return;
+    const q=qmMake('sw',()=>({t:lead(l.firstElementChild),h:paras(s.textContent)}));q._src=s;l.insertBefore(q,l.querySelector(':scope>input'))});
+  /* подсказки и заметки → «?» у поля над ними или у заголовка */
+  const at=new Map();
+  D.querySelectorAll(NOTE).forEach(n=>{if(n.closest('.hpop'))return;
+    let p=n.previousElementSibling;while(p&&p.classList.contains('qh'))p=p.previousElementSibling;
+    const c=n.parentElement.closest('.grp,details.fold');
+    const q=p&&p.matches('.f')?fieldQ(p):c?headQ(c):null;
+    n.classList.toggle('qh',!!q);if(!q)return;
+    at.has(q)?at.get(q).push(n):at.set(q,[n])});
+  D.querySelectorAll('.qa').forEach(q=>{
+    if(q._kind==='sw'){q.hidden=!q._src.isConnected||!q._src.textContent.trim();return}
+    if(q._kind!=='n')return;
+    const ns=at.get(q)||[];q._ns=ns;
+    q._help=()=>({t:q._t(),h:q._ns.filter(n=>!n.hidden&&n.textContent.trim()).map(n=>paras(n.textContent)).join('')});
+    q.hidden=!ns.some(n=>!n.hidden&&n.textContent.trim())});
+  grpMeta()}
+/* итог справа в заголовке группы — как у папок «Сервера» */
+const optT=id=>{const s=$(id);return s&&s.selectedOptions[0]?s.selectedOptions[0].textContent.trim():''};
+const swN=g=>{const a=[...g.querySelectorAll('.sw input')].filter(i=>!i.closest('[hidden]'));return a.length?a.filter(i=>i.checked).length+' из '+a.length:''};
+const META={
+  look:()=>{const b=D.querySelector('.tg button.on');return b?b.textContent.trim():''},
+  voice:()=>$('#c-sfx').checked||$('#c-room').checked?'вкл. · '+$('#c-vol').value+'%':'выкл.',
+  tts:()=>$('#c-tts').checked?optT('#c-vlang'):'выкл.',
+  stt:()=>optT('#c-stt'),
+  conn:()=>optT('#c-prov'),
+  abil:swN,gm:swN,
+  steps:()=>($('#c-lim').checked?'до '+($('#c-steps').value||'?'):'без лимита')+($('#c-pause').checked?' · пауза '+($('#c-psec').value||'?')+' с':''),
+  sub:()=>{const n=D.querySelector('#sa-pick .mpb-n'),t=n?n.textContent.trim():'';return /^Как у главного/i.test(t)?'как у агента':t}};
+function grpMeta(){D.querySelectorAll('.grp').forEach(g=>{const m=g.querySelector(':scope>.gh>.ghm'),f=META[g.dataset.i];if(!m)return;let t='';try{t=f?f(g):''}catch(e){}if(m.textContent!==t)m.textContent=t})}
+let R=0;const later=()=>{if(!R)R=requestAnimationFrame(()=>{R=0;tidy()})};
+new MutationObserver(later).observe(D,{childList:true,subtree:true,characterData:true});
+['input','change','click'].forEach(n=>D.addEventListener(n,later));
+window.tidySet=later;
+tidy()}
 
 /* ---------- терминал: ttyd за авторизацией ----------
    ttyd рисует xterm.js в iframe с того же адреса, поэтому оформляем его как ЭЛТ-экран:

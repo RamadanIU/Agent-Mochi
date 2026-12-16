@@ -659,7 +659,7 @@
 :root[data-theme=modern] #p-srv .pxx{border-radius:8px}:root[data-theme=modern] #p-srv .pxx .pi{--ico:var(--m-trash)}
 :root[data-theme=modern] #p-srv .pxe{margin:12px 0 0;font:400 12.5px/1.45 var(--sans)}
 :root[data-theme=modern] #p-srv .xmsg,:root[data-theme=modern] #p-tl .xmsg{font:400 12.5px/1.45 var(--sans)}
-:root[data-theme=modern] #p-tl .xsum,:root[data-theme=modern] #p-tl .xs{font:400 12.5px/1.45 var(--sans)}
+:root[data-theme=modern] #p-tl .xtop,:root[data-theme=modern] #p-tl .xs{font:400 12.5px/1.45 var(--sans)}
 :root[data-theme=modern] #p-srv #s-acc b,:root[data-theme=modern] #p-srv #s-px b{color:var(--fg);font-weight:600}
 /* вопрос, вход, обновление */
 :root[data-theme=modern] dialog.ask{max-width:440px;border-radius:18px}
@@ -1116,3 +1116,11 @@
 @media(prefers-reduced-motion:reduce){:root[data-theme=modern] .ins-hit{animation:none}}
 
 /* ---------- иконки (линейные) для современной темы — подменяют пиксельные --j-*, --i-*, --fi-* ---------- */
+
+/* настройки по полочкам: сворачиваемые группы, итог справа, «?» у заголовков и полей */
+:root[data-theme=modern] .grp[data-i=tts]{--ico:var(--m-chat)}:root[data-theme=modern] .grp[data-i=stt]{--ico:var(--m-mic)}
+:root[data-theme=modern] #dlg .gh>.ghm{font:400 12.5px/1.35 var(--sans);color:var(--mut)}
+:root[data-theme=modern] #dlg .grp>.gh::after{width:16px;height:16px;-webkit-mask-image:var(--m-chevd);mask-image:var(--m-chevd)}
+:root[data-theme=modern] #dlg .grp.shut>.gh{border-bottom-color:transparent}
+@media(hover:hover){:root[data-theme=modern] #dlg .grp>.gh:hover{background:var(--s2)}:root[data-theme=modern] #dlg .grp>.gh:hover::after{background:var(--fg)}}
+:root[data-theme=modern] #dlg .f>.fl>.qa{width:18px;height:18px;font-size:11px}

@@ -749,7 +749,6 @@ background:color-mix(in srgb,var(--line) 65%,var(--card));color:var(--mut);font:
 .gh::before{content:"";flex:none;width:20px;height:20px;background:var(--acc);-webkit-mask:var(--ico) center/contain no-repeat;mask:var(--ico) center/contain no-repeat}
 .grp[data-i=look]{--ico:var(--j-palette)}.grp[data-i=voice]{--ico:var(--j-speaker)}.grp[data-i=app]{--ico:var(--j-app)}
 .grp[data-i=conn]{--ico:var(--j-plug)}.grp[data-i=abil]{--ico:var(--j-spark)}.grp[data-i=steps]{--ico:var(--j-steps)}
-.gh small{margin-left:auto;color:var(--mut);font:7px/1.4 var(--pf);text-align:right}
 
 /* поля — утопленные, с подсветкой фокуса */
 dialog .f{margin-top:16px;font:8px/1.6 var(--pf)}
@@ -821,7 +820,6 @@ dialog .pbtn:active:not(:disabled){transform:translateY(2px);box-shadow:var(--sh
 .grp .brow{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;margin-top:16px}
 @media(min-width:520px){.grp .brow{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .grp>.pbtn{width:calc(100% - 4px);margin:16px 2px 2px}
-.grp .hint{margin:14px 2px 0;font-size:7px;line-height:1.8}
 :is(#s-pw,#s-inv,#s-out,#s-outall,#s-updc,#s-updgo,#s-accgo)::before{content:"";flex:none;width:20px;height:20px;background:var(--acc);-webkit-mask:var(--ico) center/contain no-repeat;mask:var(--ico) center/contain no-repeat}
 #s-pw{--ico:var(--j-lock)}#s-inv{--ico:var(--j-userplus)}#s-out,#s-outall{--ico:var(--j-exit)}#s-updc{--ico:var(--j-reset)}#s-updgo{--ico:var(--j-dl)}#s-accgo{--ico:var(--j-shield)}
 dialog .note{box-shadow:var(--sh2),var(--sunk)}
@@ -1783,16 +1781,20 @@ const tick=setInterval(paint,100);paint();
     <label class="f">Свечение экрана<select id="c-crt"><option value="">По заполненности контекста</option><option value="theme">Как у темы</option><option value="amber">Янтарное</option><option value="green">Зелёное</option><option value="blue">Голубое</option><option value="pink">Розовое</option><option value="white">Белое</option></select></label>
     <div class="m a prev" aria-hidden="true"><div class="mh"><b>Personal Computer</b><time>12:00</time></div><div class="mb">Привет! Вот так я буду тебе писать ^_^</div></div>
     </div>
-    <div class="grp" data-i="voice"><h3 class="gh">Звук и голос</h3>
+    <div class="grp" data-i="voice"><h3 class="gh">Звуки</h3>
     <label class="sw"><span>8-битные звуки<small>Пиликаю, когда приходит ответ, и отзываюсь на кнопки</small></span><input type="checkbox" role="switch" id="c-sfx"></label>
     <label class="sw"><span>Звуки компьютера<small>Клавиатура, щелчки, игры и «бип-бип» облачка</small></span><input type="checkbox" role="switch" id="c-room"></label>
     <label class="f">Громкость<input type="range" id="c-vol" min="0" max="100" step="5" aria-label="Громкость звуков"></label>
-    <label class="sw"><span>Озвучивать ответы<small>Personal Computer читает ответы вслух своим голосом</small></span><input type="checkbox" role="switch" id="c-tts"></label>
+    </div>
+    <div class="grp" data-i="tts"><h3 class="gh">Озвучка</h3>
+    <label class="sw"><span>Читать ответы вслух<small>Personal Computer читает ответы вслух своим голосом</small></span><input type="checkbox" role="switch" id="c-tts"></label>
     <label class="f">Язык голоса<select id="c-vlang"><option value="ru-RU">Русский</option><option value="en-US">English</option><option value="uk-UA">Українська</option><option value="de-DE">Deutsch</option><option value="es-ES">Español</option><option value="fr-FR">Français</option></select></label>
     <button class="pbtn" id="c-test" type="button"><i class="pi"></i><span>Проверить голос</span></button>
-    <label class="f">Распознавание речи<select id="c-stt"><option value="smart">Gemini — умное</option><option value="verbatim">Gemini — дословное</option><option value="browser">Браузер</option></select></label>
+    </div>
+    <div class="grp" data-i="stt"><h3 class="gh">Голосовой ввод</h3>
+    <label class="f">Распознавание<select id="c-stt"><option value="smart">Gemini — умное</option><option value="verbatim">Gemini — дословное</option><option value="browser">Браузер</option></select></label>
     <small class="hint" id="c-stth">Умное: Gemini сам ставит знаки препинания и заглавные, убирает «э-э» и правит написанное по команде — «замени вторник на среду», «удали последнее предложение». Дословное — всё как сказано. Нужен ключ Gemini API (вкладка «Модель», «Google (Gemini API)»), без него — распознавание браузера.</small>
-    <label class="f" id="f-sttm">Модель распознавания<select id="c-sttm"><option value="gemini-transcribe-live-1">Transcribe Live 1</option><option value="gemini-3.5-transcribe-live">3.5 Transcribe Live</option></select></label>
+    <label class="f" id="f-sttm">Модель<select id="c-sttm"><option value="gemini-transcribe-live-1">Transcribe Live 1</option><option value="gemini-3.5-transcribe-live">3.5 Transcribe Live</option></select></label>
     <label class="f">Язык речи<select id="c-slang"><option value="">Автоопределение</option><option value="ru-RU">Русский</option><option value="en-US">English</option><option value="uk-UA">Українська</option><option value="ar-SA">العربية</option><option value="tr-TR">Türkçe</option><option value="kk-KZ">Қазақша</option><option value="uz-UZ">Oʻzbekcha</option><option value="de-DE">Deutsch</option><option value="es-ES">Español</option><option value="fr-FR">Français</option></select></label>
     <label class="f" id="f-vocab">Свой словарь<textarea id="c-vocab" rows="3" placeholder="Имена, названия, термины — по одному в строке" spellcheck="false"></textarea></label>
     <small class="hint" id="c-vocabh">Эти слова Gemini напишет точно как здесь. Уже встроены: названия моделей и провайдеров, Linux, Docker, Telegram и другие термины, исламские слова (намаз, хадис, иншаАллах…).</small>
@@ -1845,7 +1847,7 @@ const tick=setInterval(paint,100);paint();
           <div class="wa-ka"><button class="pbtn sm" id="wa-gcp" type="button"><i class="pi"></i><span>Скопировать команду</span></button><button class="wl" id="wa-gre" type="button">Открыть сайт снова</button><button class="wl" id="wa-gx" type="button">Скрыть</button></div>
         </div>
         <small class="wst" id="c-gst"></small>
-        <button class="wl wa-win" id="c-win" type="button">Войти в окне приложения — по email, телефону или GitHub</button>
+        <button class="wl wa-win" id="c-win" type="button">Войти в окне сайта</button>
         <details class="fold" data-k="tok" id="wa-tok"><summary><span class="ft">Токен вручную</span><button class="qm" type="button" data-help="tok" aria-label="Где взять токен">?</button></summary><div class="fb" id="wa-tokb"><div class="kr-imp" id="kr-imp" hidden><label class="f">refreshToken или kiro-auth-token.json<textarea id="c-kimpt" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder='{"accessToken": "…", "refreshToken": "aor…", …}'></textarea></label><button class="pbtn" id="c-kimp" type="button"><i class="pi"></i><span>Подключить</span></button><small class="wst" id="c-kist"></small></div></div></details>
       </div>
     </div>
@@ -1861,11 +1863,11 @@ const tick=setInterval(paint,100);paint();
     </div>
     <div class="grp" data-i="steps"><h3 class="gh">Шаги агента</h3>
     <label class="sw" data-help="lim"><span>Ограничение шагов<small>Останавливается, чтобы не зациклиться</small></span><button class="qm" type="button" data-help="lim" aria-label="Подробнее">?</button><input type="checkbox" role="switch" id="c-lim"></label>
-    <label class="f" id="f-steps">Шагов подряд, не больше<input id="c-steps" type="number" min="1" max="10000" step="1" inputmode="numeric"></label><small id="sh" hidden></small>
+    <label class="f" id="f-steps">Шагов подряд<input id="c-steps" type="number" min="1" max="10000" step="1" inputmode="numeric"></label><small id="sh" hidden></small>
     <label class="sw" data-help="pause"><span>Пауза между шагами<small>У этого провайдера — ждать перед каждым следующим шагом</small></span><button class="qm" type="button" data-help="pause" aria-label="Подробнее">?</button><input type="checkbox" role="switch" id="c-pause"></label>
     <label class="f" id="f-psec">Пауза, секунд<input id="c-psec" type="number" min="0.1" max="3600" step="0.1" inputmode="decimal"></label><small id="psh" hidden></small>
     </div>
-    <details class="fold" data-k="sys"><summary><span class="ft">Характер Personal Computer</span></summary><div class="fb">
+    <details class="fold" data-k="sys"><summary><span class="ft">Характер</span></summary><div class="fb">
       <label class="f">Инструкция для модели<textarea id="c-sys"></textarea></label>
     </div></details>
   </section>
@@ -4590,10 +4592,10 @@ let hpAt=null;
 function closeHelp(){if(hpop.hidden)return;hpop.hidden=true;hpAt&&hpAt.setAttribute('aria-expanded','false');hpAt=null}
 function placeHelp(){if(!hpAt||hpop.hidden)return;const r=hpAt.getBoundingClientRect(),M=10;
   if(!r.width||r.bottom<0||r.top>innerHeight){closeHelp();return}
-  const w=hpop.offsetWidth,h=hpop.offsetHeight,x=Math.min(Math.max(M,r.right-w+14),innerWidth-w-M);
+  const w=hpop.offsetWidth,h=hpop.offsetHeight,x=Math.min(Math.max(M,r.left<innerWidth/2?r.left-14:r.right-w+14),innerWidth-w-M);
   let y=r.bottom+10,up=false;if(y+h>innerHeight-M&&r.top-h-10>=M){y=r.top-h-10;up=true}
   hpop.style.left=x+'px';hpop.style.top=Math.max(M,Math.min(y,innerHeight-h-M))+'px';hpop.classList.toggle('up',up);hpop.style.setProperty('--ax',(r.left+r.width/2-x)+'px')}
-function openHelp(k,at){const H=helpOf(k);if(!H)return;
+function openHelp(k,at){const H=at&&at._help?at._help():helpOf(k);if(!H)return;
   if(touchUI()||innerWidth<600){closeHelp();const d=$('#hlp');$('#hlp-h').textContent=H.t;$('#hlp-b').innerHTML=H.h;if(!d.open)d.showModal();$('#hlp-ok').focus();return}
   if(hpAt===at){closeHelp();return}
   closeHelp();(at.closest('dialog')||document.body).append(hpop);
@@ -4626,11 +4628,11 @@ hpop.addEventListener('click',helpClick);$('#hlp-b').addEventListener('click',he
 /* лимит шагов: пустое или вне 1…10000 не сохраняем, а показываем ошибку у поля */
 function readSteps(){const n=stepsOk($('#c-steps').value),h=$('#sh');
   if(n||!$('#c-lim').checked){h.hidden=true;return readPause({stepLimit:$('#c-lim').checked,maxSteps:n||undefined})}
-  stab('ai');h.hidden=false;h.textContent='Шагов подряд — целое число от 1 до '+MAXSTEPS_CAP;h.dataset.s='err';$('#c-steps').focus();return null}
+  stab('ai');grpShow(h);h.hidden=false;h.textContent='Шагов подряд — целое число от 1 до '+MAXSTEPS_CAP;h.dataset.s='err';$('#c-steps').focus();return null}
 /* пауза между шагами — для провайдера, который сейчас выбран в настройках */
 function readPause(o){const on=$('#c-pause').checked,n=pauseOk($('#c-psec').value),h=$('#psh');
   if(n||!on){h.hidden=true;return{...o,pause:on,...(n?{pauseSec:n}:{})}}
-  stab('ai');h.hidden=false;h.textContent='Пауза — число секунд от 0.1 до '+MAXPAUSE;h.dataset.s='err';$('#c-psec').focus();return null}
+  stab('ai');grpShow(h);h.hidden=false;h.textContent='Пауза — число секунд от 0.1 до '+MAXPAUSE;h.dataset.s='err';$('#c-psec').focus();return null}
 const stabs=[...document.querySelectorAll('.stabs button')];
 function stab(p){stabs.forEach(b=>{const on=b.dataset.p===p;b.classList.toggle('on',on);b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1});
   document.querySelectorAll('.spane').forEach(x=>x.hidden=x.id!=='p-'+p);$('.sbody').scrollTop=0}
