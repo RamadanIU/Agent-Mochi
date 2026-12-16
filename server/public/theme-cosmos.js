@@ -12,7 +12,8 @@
    Нейросеть: узлы на пружинах собираются в фигуру под каждое состояние (сфера-мозг, слои сети, спираль ДНК, сердце, кольцо,
    галочка, крест, галактика, поток, эквалайзер…), связи — между близкими узлами, по ним бегут импульсы и зажигают узлы;
    цвета переливаются, в центре дышит ядро (его цвет, как раньше экран, показывает заполненность контекста).
-   При «Уменьшить движение» в системе всё замирает. Наружу: window.PCModern (тот же интерфейс) и window.PCCosmos */
+   При «Уменьшить движение» в системе всё замирает. Живое небо за стеклом — theme-cosmos-sky.js (WebGL), этот файл подгружает его, когда тема включена.
+   Наружу: window.PCModern (тот же интерфейс) и window.PCCosmos (cur — текущее состояние, по нему живёт небо) */
 (()=>{
 'use strict';
 const de=document.documentElement,RM=matchMedia('(prefers-reduced-motion: reduce)'),DKQ=matchMedia('(prefers-color-scheme: dark)');
@@ -310,7 +311,7 @@ function mirror(g2){const o=ST.last;if(!o)return;const c=g2.canvas,r=c.getBoundi
  try{g2.setTransform(k,0,0,k,(c.width-BOX[2]*k)/2-BOX[0]*k,c.height-BOX[3]*k-BOX[1]*k);g2.imageSmoothingEnabled=true;render(g2,o);g2.setTransform(1,0,0,1,0,0)}catch(e){}}
 /* клавиатуры и наклейки нет — любое касание гладит */
 const hit=()=>'pc';
-const NET={box:BOX,draw,hit,mirror,dbg:()=>({cur:ST.cur,form:ST.m.f,edges:EDGES.length,pulses:ST.pulses.length,cost:Math.round(ST.cost*100)/100})};
+const NET={box:BOX,draw,hit,mirror,get cur(){return ST.cur},dbg:()=>({cur:ST.cur,form:ST.m.f,edges:EDGES.length,pulses:ST.pulses.length,cost:Math.round(ST.cost*100)/100})};
 window.PCCosmos=NET;
 /* переключатель: в «Космосе» рисует нейросеть, иначе — ноутбук «Современной» (кадр у них один и тот же) */
 const LAP=window.PCModern;
@@ -321,7 +322,10 @@ if(LAP)window.PCModern={box:LAP.box,draw:(c,o)=>isOn()?draw(c,o):LAP.draw(c,o),h
 const SAY=['Добро пожаловать в космос!','Звёзды светят только для нас~','Нейроны искрятся — красота!','Невесомость… и стекло!'];
 /* цвет полоски браузера: у стеклянной панели он полупрозрачный — даём сплошной цвет космоса */
 const bar=()=>{const m=document.querySelector('meta[name=theme-color]');if(m&&isOn())m.content=isDark()?'#0b0820':'#eee8fb'};
-new MutationObserver(()=>setTimeout(bar,0)).observe(de,{attributes:true,attributeFilter:['data-theme','data-scheme','data-cosmos']});
+/* живое небо (WebGL) — отдельным файлом theme-cosmos-sky.js; грузим, только когда тема включена */
+const sky=()=>{try{if(!isOn()||window.PCCosmosSky||sky.on||!document.head)return;sky.on=1;
+ const s=document.createElement('script');s.src='theme-cosmos-sky.js';s.async=true;document.head.append(s)}catch(e){}};
+new MutationObserver(()=>setTimeout(()=>{bar();sky()},0)).observe(de,{attributes:true,attributeFilter:['data-theme','data-scheme','data-cosmos']});
 DKQ.addEventListener?.('change',()=>setTimeout(bar,0));
 function ui(){const tg=document.querySelector('.tg');setTimeout(bar,0);if(!tg||tg.querySelector('[data-t=cosmos]'))return;
  /* cfg, save, applyTheme — общие переменные скрипта настроек в index.html */
@@ -333,4 +337,5 @@ function ui(){const tg=document.querySelector('.tg');setTimeout(bar,0);if(!tg||t
  tg.querySelectorAll('button').forEach(x=>{if(x===b)return;const f=x.onclick;x.onclick=e=>{delete cfg.cosmos;delete de.dataset.cosmos;if(f)f.call(x,e);mark()}});
  mark()}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ui);else ui();
+sky();
 })();
