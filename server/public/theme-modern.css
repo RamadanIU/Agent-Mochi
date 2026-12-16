@@ -336,8 +336,58 @@
 :root[data-theme=modern] .q:hover,:root[data-theme=modern] .q:focus-visible{background:var(--card);color:var(--fg);box-shadow:0 0 0 1px var(--bd2),var(--sh-m)}
 :root[data-theme=modern] .q:active{transform:scale(.99);box-shadow:0 0 0 1px var(--bd2)}
 @media(hover:hover){:root[data-theme=modern] .q:hover{transform:translateY(-1px)}}
-:root[data-theme=modern] .q[data-q="0"]{--ico:var(--m-cpu)}:root[data-theme=modern] .q[data-q="1"]{--ico:var(--m-calc)}:root[data-theme=modern] .q[data-q="2"]{--ico:var(--m-file)}:root[data-theme=modern] .q[data-q="3"]{--ico:var(--m-globe)}
 :root[data-theme=modern] .wh{margin-top:18px;font-size:12px;line-height:1.5;color:var(--mut)}
+/* приветствие нового чата (server/public/welcome.js): плашка «сегодня и сервер» и три вопроса */
+:root[data-theme=modern] .empty.pcw{width:min(640px,100%);padding:20px 4px 8px;text-align:left}
+:root[data-theme=modern] .pcw-hero{padding:22px 22px 8px;border-radius:20px;background:var(--card);box-shadow:0 0 0 1px var(--bd),var(--sh-s)}
+:root[data-theme=modern] .pcw-hi{font:400 14px/1.4 var(--sans);color:var(--mut)}
+:root[data-theme=modern] .pcw-date{margin:4px 0 3px;font:650 32px/1.12 var(--sans);letter-spacing:-.03em;color:var(--fg)}
+:root[data-theme=modern] .pcw-sub{font:400 14px/1.4 var(--sans);color:var(--mut)}
+:root[data-theme=modern] .pcw-time{font:600 32px/1.12 var(--sans);letter-spacing:-.02em;color:var(--fg);font-variant-numeric:tabular-nums}
+:root[data-theme=modern] .pcw-time i{font-style:normal;color:var(--mut)}
+:root[data-theme=modern] .pcw-city{margin-top:8px;padding:5px 10px 5px 8px;border-radius:999px;background:var(--s2);color:var(--mut);font:500 12.5px/1.2 var(--sans);transition:background-color .15s,color .15s}
+:root[data-theme=modern] .pcw-city i{width:14px;height:14px}
+:root[data-theme=modern] .pcw-city:hover,:root[data-theme=modern] .pcw-city:focus-visible{background:var(--s3);color:var(--fg)}
+:root[data-theme=modern] .pcw-city input{width:150px;padding:0;background:transparent;font:500 12.5px/1.2 var(--sans)}
+:root[data-theme=modern] .pcw-sys{margin:18px -12px 0;padding:6px 0;border-top:1px solid var(--line)}
+:root[data-theme=modern] .pcw-st{gap:5px;padding:10px 12px 12px;border-radius:12px;font:400 12px/1.35 var(--sans);transition:background-color .15s}
+:root[data-theme=modern] button.pcw-st:hover,:root[data-theme=modern] button.pcw-st:focus-visible{background:var(--s2)}
+:root[data-theme=modern] .pcw-st .k{font-weight:500;color:var(--mut)}
+:root[data-theme=modern] .pcw-st .k i{width:15px;height:15px}
+:root[data-theme=modern] .pcw-st .v{font:600 18px/1.2 var(--sans);letter-spacing:-.01em;color:var(--fg);font-variant-numeric:tabular-nums}
+:root[data-theme=modern] .pcw-st .s{color:var(--mut)}
+:root[data-theme=modern] .pcw-st .pcw-bar{height:4px;margin-top:4px;border-radius:2px;background:var(--s3)}
+:root[data-theme=modern] .pcw-st .pcw-bar s{border-radius:2px;background:var(--fg)}
+:root[data-theme=modern] .pcw-st.warn .bar s{background:var(--warn)}:root[data-theme=modern] .pcw-st.crit .bar s{background:var(--err)}:root[data-theme=modern] .pcw-st.crit .v{color:var(--err)}
+:root[data-theme=modern] .pcw-qh{margin:24px 4px 10px;font:500 13px/1.4 var(--sans);color:var(--mut)}
+:root[data-theme=modern] .pcw-mix{gap:6px;padding:5px 10px;border-radius:999px;font:500 12.5px/1.2 var(--sans);color:var(--mut);transition:background-color .15s,color .15s}
+:root[data-theme=modern] .pcw-mix i{width:14px;height:14px}
+:root[data-theme=modern] .pcw-mix:hover,:root[data-theme=modern] .pcw-mix:focus-visible{background:var(--s2);color:var(--fg)}
+:root[data-theme=modern] .empty.pcw .qs{grid-template-columns:minmax(0,1fr);gap:8px;margin-top:0}
+:root[data-theme=modern] .pcw .qs .pcw-q{gap:14px;padding:12px 14px 12px 12px}
+:root[data-theme=modern] .pcw-ic{width:38px;height:38px;border-radius:11px;background:color-mix(in srgb,var(--qc) 12%,transparent)}
+:root[data-theme=modern] .pcw-ic::after{width:19px;height:19px}
+:root[data-theme=modern] .pcw-qt{gap:1px}
+:root[data-theme=modern] .pcw-qt small{font:500 11.5px/1.35 var(--sans);color:color-mix(in srgb,var(--qc) 75%,var(--fg))}
+:root[data-theme=modern] .pcw-qt b{font:500 14.5px/1.35 var(--sans);color:var(--fg)}
+:root[data-theme=modern] .pcw-qt em{font:400 13px/1.35 var(--sans);color:var(--mut)}
+:root[data-theme=modern] .pcw .wk{text-align:center}
+:root[data-theme=modern] .pcw>.pbtn{display:flex;margin:18px auto 0}
+:root[data-theme=modern] .pcw .wh{text-align:center}
+@media(max-width:560px){
+:root[data-theme=modern] .empty.pcw{padding:0 0 4px}
+:root[data-theme=modern] .pcw-hero{padding:14px 16px 2px;border-radius:18px}
+:root[data-theme=modern] .pcw-hi,:root[data-theme=modern] .pcw-sub{font-size:13px}
+:root[data-theme=modern] .pcw-date,:root[data-theme=modern] .pcw-time{font-size:26px}
+:root[data-theme=modern] .pcw-city{margin-top:6px;padding:4px 9px 4px 7px;font-size:12px}
+:root[data-theme=modern] .pcw-sys{margin:10px -8px 0;padding:2px 0}
+:root[data-theme=modern] .pcw-st{gap:2px 6px;padding:7px 8px}
+:root[data-theme=modern] .pcw-st .v{font-size:16px}
+:root[data-theme=modern] .pcw-st .pcw-bar{margin-top:2px}
+:root[data-theme=modern] .pcw-qh{margin:12px 4px 6px}
+:root[data-theme=modern] .pcw .qs .pcw-q{gap:12px;padding:8px 12px 8px 9px}
+:root[data-theme=modern] .pcw-ic{width:34px;height:34px;border-radius:10px}
+}
 /* «к новым» */
 :root[data-theme=modern] #tobot{gap:7px;padding:8px 14px;border-radius:999px;background:var(--card);color:var(--fg);font:500 12.5px/1 var(--sans);box-shadow:0 0 0 1px var(--bd),var(--sh-m);animation:mdin .25s var(--ez)}
 :root[data-theme=modern] #tobot .pi{width:14px;height:14px;animation:none}
@@ -556,9 +606,9 @@
 :root[data-theme=modern] .wa-who b{font:500 13.5px/1.35 var(--sans)}
 :root[data-theme=modern] .wa-who small{font:400 12.5px/1.4 var(--sans)}
 :root[data-theme=modern] .wa-act{gap:14px}
-:root[data-theme=modern] .wl{padding:4px 0;color:var(--mut);font:500 13px/1.3 var(--sans);text-decoration:none}
-@media(hover:hover){:root[data-theme=modern] .wl:hover{color:var(--fg);text-decoration:underline 1px;text-underline-offset:3px}:root[data-theme=modern] .wl.wd:hover{color:var(--err)}}
-:root[data-theme=modern] .wl[aria-expanded=true]{color:var(--fg)}
+:root[data-theme=modern] .pcw{padding:4px 0;color:var(--mut);font:500 13px/1.3 var(--sans);text-decoration:none}
+@media(hover:hover){:root[data-theme=modern] .pcw:hover{color:var(--fg);text-decoration:underline 1px;text-underline-offset:3px}:root[data-theme=modern] .pcw.wd:hover{color:var(--err)}}
+:root[data-theme=modern] .pcw[aria-expanded=true]{color:var(--fg)}
 :root[data-theme=modern] .wa-msg{margin-top:11px;padding:9px 11px;border-radius:9px;background:color-mix(in srgb,var(--err) 7%,var(--card));color:var(--fg);font:400 12.5px/1.45 var(--sans);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--err) 20%,transparent)}
 :root[data-theme=modern] #dlg .wa .fold{margin:10px 0 0;background:var(--gb)}
 :root[data-theme=modern] #dlg .wa .fold .pbtn{margin-top:14px;background:var(--acc);color:var(--onacc);box-shadow:none}
