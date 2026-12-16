@@ -610,6 +610,10 @@ const bsa = document.createElement('span');
 bsa.className = 'bsa'; bsa.id = 'rbsa'; bsa.hidden = true;
 bsa.innerHTML = '<i class="bsi" aria-hidden="true"></i><span class="bsn">Субагент</span><b class="bsm"></b><span class="bss"></span>';
 $('#rbubf')?.before(bsa);
+/* ход задачи и строка субагента — одним блоком: в «Современной» это колонка справа от текста облачка */
+const bmeta = document.createElement('span');
+bmeta.className = 'bmeta';
+if (bsa.parentNode) { bsa.before(bmeta); bmeta.append(bsa, $('#rbubf')); }
 /* облачко компьютера — только в границах верхней панели: не наезжает ни на кнопки, ни на то, что под панелью (вкладки,
    панель проводника). Не влезает — реплика ниже и основной текст сжимаются до строки: лишнее плавно уезжает вверх, видна
    свежая, только что напечатанная часть; если и так тесно — на время реплики остаётся только она (она новее; кончится —
