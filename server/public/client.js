@@ -176,6 +176,12 @@ dialog.dsw.nob{width:min(640px,calc(100% - 24px));height:fit-content}.dsw.nob .d
 @keyframes bsa{50%{background:var(--line);box-shadow:7px 0 0 var(--acc)}}
 /* телефон: подпись «Субагент» уже на экране компьютера — место отдаём имени модели */
 @media(max-width:719px){.bsa .bsn{display:none}}
+/* облачко не выходит за панель (подгоняет fitBubble ниже): лишние строки уезжают вверх, а если видно больше одной — верхняя
+   тает (лесенкой, по-пиксельному); совсем тесно — на время реплики остаётся она. «Современная» — в theme-modern.css */
+.bsx{display:block}.bmeta{display:contents}
+.rbub .clip{overflow:hidden}
+.rbub .clip.fade{-webkit-mask-image:linear-gradient(transparent 0 2px,rgba(0,0,0,.35) 2px 4px,rgba(0,0,0,.7) 4px 6px,#000 6px);mask-image:linear-gradient(transparent 0 2px,rgba(0,0,0,.35) 2px 4px,rgba(0,0,0,.7) 4px 6px,#000 6px)}
+.rbub .bm.cut{display:none}.bm.cut+.bsub{margin-top:0;padding-top:0;border-top:0;color:var(--fg)}
 /* настройки → Модель → «Субагенты»: состояние списка моделей — как у основной модели (#mh) */
 .grp[data-i=sub]{--ico:var(--j-userplus)}
 #sah{display:flex;align-items:baseline;gap:8px;margin:10px 2px 0;font-size:8px;line-height:1.7;color:var(--mut)}#sah:empty{display:none}
@@ -604,6 +610,47 @@ const bsa = document.createElement('span');
 bsa.className = 'bsa'; bsa.id = 'rbsa'; bsa.hidden = true;
 bsa.innerHTML = '<i class="bsi" aria-hidden="true"></i><span class="bsn">Субагент</span><b class="bsm"></b><span class="bss"></span>';
 $('#rbubf')?.before(bsa);
+/* облачко компьютера — только в границах верхней панели: не наезжает ни на кнопки, ни на то, что под панелью (вкладки,
+   панель проводника). Не влезает — реплика ниже и основной текст сжимаются до строки: лишнее плавно уезжает вверх, видна
+   свежая, только что напечатанная часть; если и так тесно — на время реплики остаётся только она (она новее; кончится —
+   основной текст вернётся). Текст в облачко пишет index.html, а мы подгоняем по изменениям — до отрисовки кадра */
+(function fitBubble() {
+  const bar = $('#petbar'), bub = $('#rbub'), bm = bub?.querySelector('.bm'), bs = $('#rbubs'), bsx = bs?.querySelector('.bsx'), meta = bub?.querySelector('.bmeta');
+  if (!bar || !bm || !bs || !bsx || !meta) return;
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  let sig = '';
+  const fit = () => {
+    if (bub.hidden) { sig = ''; return; }
+    const s = [bm.textContent.length, bsx.textContent.length, bs.hidden, bub.className, bub.dataset.k, meta.textContent.length,
+      [...meta.children].map(e => +e.hidden).join(''), bar.clientWidth, bar.clientHeight].join();
+    if (s === sig) return; sig = s;
+    const els = [bm, bsx], y0 = els.map(e => e.scrollTop), free = e => { e.style.maxHeight = ''; e.classList.remove('clip', 'fade'); };
+    els.forEach(free); bm.classList.remove('cut');
+    /* место — высота панели без отступа облачка сверху и такого же снизу */
+    const room = bar.clientHeight - 2 * (parseFloat(getComputedStyle(bub).top) || 0), over = () => bub.offsetHeight > room + 0.5;
+    /* по целым строкам, пока не влезет (или не останется одна) */
+    const trim = e => {
+      if (!over()) return;
+      const lh = parseFloat(getComputedStyle(e).lineHeight) || 16, n = Math.max(1, Math.round(e.scrollHeight / lh));
+      let k = n;
+      while (k > 1 && over()) e.style.maxHeight = --k * lh + 'px';
+      e.classList.toggle('clip', k < n); e.classList.toggle('fade', k < n && k > 1);
+    };
+    if (bs.hidden) trim(bm);
+    else { trim(bsx); trim(bm); if (over()) { bm.classList.add('cut'); free(bsx); trim(bsx); } }
+    /* прокрутка к свежему: с прежнего места — плавно (новая строка въезжает снизу) */
+    els.forEach((e, i) => {
+      if (!e.classList.contains('clip')) return;
+      e.scrollTop = y0[i];
+      const y = e.scrollHeight - e.clientHeight;
+      if (Math.abs(e.scrollTop - y) > 1) e.scrollTo({ top: y, behavior: still.matches ? 'auto' : 'smooth' });
+    });
+  };
+  new MutationObserver(fit).observe(bub, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'class', 'data-r', 'data-k'] });
+  new ResizeObserver(fit).observe(bar);
+  document.fonts?.ready.then(() => { sig = ''; fit(); });
+  fit();
+})();
 let subErrAt = 0;
 const toRoom = d => { try { window.personalComputerRoom && personalComputerRoom.sub(d); } catch (x) { console.error(x); } };
 /* s — { model, step, max, name, provider } или null; экран компьютера получает то же */
