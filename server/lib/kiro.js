@@ -572,10 +572,13 @@ export function frame(type, payload, kind = 'event') {
 }
 
 /* размышление в тексте (<thinking>…</thinking>, у некоторых моделей <think>…</think>) — только в самом начале ответа:
-   дальше эти теги — обычный текст (например, в коде) */
+   дальше эти теги — обычный текст (например, в коде).
+   Лёгкие модели (GLM Flash и др.) путают теги: открывают <thinking_mode> (служебная пометка Kiro) или <max_thinking_length>,
+   а закрывают </thinking> — поэтому закрытием считаем любой из закрывающих тегов */
+const OPEN = ['<thinking_mode>', '<max_thinking_length>', '<thinking>', '<think>'];
+const CLOSE = OPEN.map(t => t.replace('<', '</'));
 export function thinkSplit(onText, onThink) {
-  let mode = 'start', buf = '', close = '';
-  const OPEN = ['<thinking>', '<think>'];
+  let mode = 'start', buf = '';
   const push = s => {
     buf += s;
     for (;;) {
@@ -583,14 +586,16 @@ export function thinkSplit(onText, onThink) {
       if (mode === 'start') {
         const lead = buf.length - buf.trimStart().length, rest = buf.slice(lead);
         const tag = OPEN.find(t => rest.startsWith(t));
-        if (tag) { mode = 'in'; close = tag.replace('<', '</'); buf = rest.slice(tag.length); continue; }
+        if (tag) { mode = 'in'; buf = rest.slice(tag.length); continue; }
         if (!rest || OPEN.some(t => t.startsWith(rest))) return;
         mode = 'out'; buf = rest; continue;
       }
-      const i = buf.indexOf(close);
+      let i = -1, close = '';
+      for (const c of CLOSE) { const j = buf.indexOf(c); if (j >= 0 && (i < 0 || j < i)) { i = j; close = c; } }
       if (i < 0) {
         /* хвост может оказаться началом закрывающего тега — придержим его */
-        let keep = 0; for (let k = Math.min(close.length - 1, buf.length); k > 0; k--) if (close.startsWith(buf.slice(-k))) { keep = k; break; }
+        let keep = 0;
+        for (let k = Math.min(Math.max(...CLOSE.map(c => c.length)) - 1, buf.length); k > 0 && !keep; k--) if (CLOSE.some(c => c.startsWith(buf.slice(-k)))) keep = k;
         if (buf.length > keep) onThink(buf.slice(0, buf.length - keep));
         buf = buf.slice(buf.length - keep); return;
       }
