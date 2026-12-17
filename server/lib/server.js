@@ -38,6 +38,7 @@ import { fsCmd, fsGet, fsUpload, agentInfo, runCmd } from './runner-client.js';
 import * as AK from './apikeys.js';
 import * as GM from './gemini.js';
 import * as STT from './stt.js';
+import * as TL from './ttslive.js';
 import * as TR from './tokenrouter.js';
 import { handleGateway, modelList } from './gateway.js';
 
@@ -861,6 +862,10 @@ async function api(req, res, url) {
     }
     case '/api/stream': return stream(req, res, u, url);
     case '/api/sys': if (M === 'GET') return json(res, 200, sysStats()); break;
+    /* озвучка ответов через Gemini Live (ttslive.js): чтение, список моделей и голосов, эксперимент */
+    case '/api/tts': if (M === 'POST') return TL.ttsHttp(req, res, u, chat.settings(), await jbody(req)); break;
+    case '/api/tts/models': if (M === 'GET') return json(res, 200, await TL.models(chat.settings())); break;
+    case '/api/tts/test': if (M === 'POST') return TL.testHttp(req, res, u, chat.settings(), await jbody(req)); break;
     case '/api/welcome': if (M === 'GET') return json(res, 200, await welcomeInfo(u)); break;
     case '/api/settings':
       if (M === 'GET') return json(res, 200, pubSettings(chat));

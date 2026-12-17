@@ -95,7 +95,7 @@ const HUMAN = {
   other: 'Google не смог распознать речь',
 };
 
-function wsUrl(key) {
+export function wsUrl(key) {
   const b = new URL(GM.apiBase());
   return (b.protocol === 'http:' ? 'ws:' : 'wss:') + '//' + b.host + '/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=' + encodeURIComponent(key);
 }

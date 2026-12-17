@@ -944,6 +944,7 @@ $('#c-forget').onclick = async () => {
 $('#c-save').onclick = async () => {
   const st = readSteps(); if (!st) return;
   cfg.tts = $('#c-tts').checked; cfg.sfx = $('#c-sfx').checked; cfg.room = $('#c-room').checked; cfg.vlang = $('#c-vlang').value;
+  cfg.tte = $('#c-tte')?.value || cfg.tte; cfg.ttm = $('#c-ttm')?.value || cfg.ttm; cfg.ttv = $('#c-ttv')?.value || cfg.ttv; cfg.ttst = ($('#c-ttst')?.value ?? cfg.ttst ?? '').trim().slice(0, 300); cfg.ttsx = $('#c-ttsx') ? $('#c-ttsx').checked : cfg.ttsx; cfg.ttw = $('#c-ttw')?.value || cfg.ttw; window.ttsSaved && ttsSaved();
   cfg.stt = $('#c-stt').value; cfg.sttm = $('#c-sttm').value; cfg.slang = $('#c-slang').value; cfg.vocab = $('#c-vocab').value.trim().slice(0, 20000);
   try { window.personalComputerRoom && personalComputerRoom.sndUI(); } catch (x) {}
   if (!cfg.tts && window.personalComputerStop) personalComputerStop();
@@ -3589,7 +3590,7 @@ const swN=g=>{const a=[...g.querySelectorAll('.sw input')].filter(i=>!i.closest(
 const META={
   look:()=>{const b=D.querySelector('.tg button.on');return b?b.textContent.trim():''},
   voice:()=>$('#c-sfx').checked||$('#c-room').checked?'вкл. · '+$('#c-vol').value+'%':'выкл.',
-  tts:()=>$('#c-tts').checked?optT('#c-vlang'):'выкл.',
+  tts:()=>!$('#c-tts').checked?'выкл.':$('#c-tte')&&$('#c-tte').value!=='browser'?'Gemini Live · '+$('#c-ttv').value:optT('#c-vlang'),
   stt:()=>optT('#c-stt'),
   conn:()=>optT('#c-prov'),
   abil:swN,gm:swN,
