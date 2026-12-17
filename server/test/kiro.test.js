@@ -123,6 +123,14 @@ test('разбор: поток EventStream, размышления в начал
   /* тег не в начале — это просто текст (например, в коде) */
   t = ''; th = ''; const sp2 = K.thinkSplit(d => { t += d; }, d => { th += d; }); sp2.push('Код: <think>x</think>'); sp2.end();
   assert.equal(t, 'Код: <think>x</think>'); assert.equal(th, '');
+  /* перепутанные теги (GLM Flash): открыл <thinking_mode>, закрыл </thinking> — всё равно размышление; приходит по кусочкам */
+  t = ''; th = ''; const sp3 = K.thinkSplit(d => { t += d; }, d => { th += d; });
+  for (const w of '<thinking_mode>enabled - порты запустились.</thinking>\n\nГотово: 5 ключей'.match(/.{1,3}/gs)) sp3.push(w); sp3.end();
+  assert.equal(t, 'Готово: 5 ключей'); assert.equal(th, 'enabled - порты запустились.');
+  /* служебные пометки подряд, потом обычное размышление */
+  t = ''; th = ''; const sp4 = K.thinkSplit(d => { t += d; }, d => { th += d; });
+  sp4.push('<thinking_mode>enabled</thinking_mode><max_thinking_length>32000</max_thinking_length>\n<think>хм</think>Ответ'); sp4.end();
+  assert.equal(t, 'Ответ'); assert.equal(th, 'enabled32000хм');
   /* вызов без результата и результат без вызова — Kiro такую историю не примет */
   const turns = K.convert([{ role: 'user', content: 'hi' }, { role: 'assistant', content: '', tool_calls: [{ id: 'a', function: { name: 'x', arguments: '{"q":1}' } }, { id: 'b', function: { name: 'y', arguments: '' } }] }, { role: 'tool', tool_call_id: 'a', content: 'ok' }, { role: 'tool', tool_call_id: 'zzz', content: 'чужой' }]);
   assert.deepEqual(turns[1].a.uses.map(x => x.toolUseId), ['a']);
