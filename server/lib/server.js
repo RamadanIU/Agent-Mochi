@@ -160,6 +160,7 @@ const STATIC = {
   '/theme-cosmos.css': [path.join('server', 'public', 'theme-cosmos.css'), 'text/css; charset=utf-8'],
   '/theme-cosmos.js': [path.join('server', 'public', 'theme-cosmos.js'), 'text/javascript; charset=utf-8'],
   '/theme-cosmos-sky.js': [path.join('server', 'public', 'theme-cosmos-sky.js'), 'text/javascript; charset=utf-8'],
+  '/theme-cosmos-core.js': [path.join('server', 'public', 'theme-cosmos-core.js'), 'text/javascript; charset=utf-8'],
   '/srv/pdf-reader.mjs': [path.join('server', 'public', 'pdf-reader.mjs'), 'text/javascript; charset=utf-8'],
   '/srv/pdf-reader.css': [path.join('server', 'public', 'pdf-reader.css'), 'text/css; charset=utf-8'],
 };

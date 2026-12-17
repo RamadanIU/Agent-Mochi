@@ -47,6 +47,8 @@ function browserStart(){
 
 /* Gemini Live */
 let L=null;
+/* живой спектр микрофона, пока идёт запись (нейроядро темы «Космос» слушает по-настоящему) */
+window.personalComputerMic=()=>L&&!L.ending&&L.an||null;
 function liveStart(){
   const s={doc:inp.value,interim:'',ws:null,ctx:null,stream:null,node:null,q:[],got:false,edited:false,err:'',msg:'',last:Date.now(),t:null,typed:null,ending:false};
   L=s;micUI(true);say('listen',pick(PHL.go));
@@ -71,6 +73,7 @@ async function micOn(s){
     s.node.port.onmessage=e=>{if(s.ending)return;const b=e.data.pcm;if(e.data.peak>.03)s.last=Date.now();
       if(s.ws.readyState===1)s.ws.send(b);else if(s.ws.readyState===0){s.q.push(b);if(s.q.length>200)s.q.shift()}};
     src.connect(s.node);s.node.connect(mute);mute.connect(s.ctx.destination);
+    try{s.an=s.ctx.createAnalyser();s.an.fftSize=512;s.an.smoothingTimeConstant=.5;src.connect(s.an)}catch(e){s.an=null}
   }catch(e){
     if(L!==s)return;
     const deny=e&&(e.name==='NotAllowedError'||e.name==='SecurityError');
@@ -133,8 +136,11 @@ $('#c-stt').addEventListener('change',sttUI);
 (()=>{
 const AC=window.AudioContext||window.webkitAudioContext;
 const talk=on=>window.petSpeak&&petSpeak(on);
-let ax=null,gen=0,ctl=null,srcs=new Set(),next=0,bypass=false,noKey=false,talking=false;
+let ax=null,gen=0,ctl=null,srcs=new Set(),next=0,bypass=false,noKey=false,talking=false,van=null;
 const actx=()=>{if(!ax&&AC)try{ax=new AC()}catch(e){}if(ax&&ax.state==='suspended')ax.resume().catch(()=>{});return ax};
+/* голос идёт через анализатор: по нему нейроядро темы «Космос» пульсирует в такт речи */
+const vout=()=>{if(!van)try{van=ax.createAnalyser();van.fftSize=512;van.smoothingTimeConstant=.55;van.connect(ax.destination)}catch(e){return ax.destination}return van};
+window.personalComputerVoice=()=>talking&&van||null;
 /* звук разрешён только после касания — будим контекст первым же касанием */
 addEventListener('pointerdown',()=>{if(cfg.tte!=='browser')actx()},true);
 const H={'content-type':'application/json','x-personalcomputer':'1'};
@@ -149,7 +155,7 @@ const pcm=(b64,rate)=>{const s=atob(b64),n=s.length>>1,f=new Float32Array(n);
   for(let i=0;i<n;i++){let v=s.charCodeAt(2*i)|s.charCodeAt(2*i+1)<<8;if(v>32767)v-=65536;f[i]=v/32768}
   const a=ax.createBuffer(1,n||1,rate||24000);a.copyToChannel?a.copyToChannel(f,0):a.getChannelData(0).set(f);return a};
 function play(b64,rate,my){
-  if(my!==gen||!ax)return;const s=ax.createBufferSource();s.buffer=pcm(b64,rate);s.connect(ax.destination);
+  if(my!==gen||!ax)return;const s=ax.createBufferSource();s.buffer=pcm(b64,rate);s.connect(vout());
   next=Math.max(next,ax.currentTime+.05);s.start(next);next+=s.buffer.duration;srcs.add(s);
   if(!talking){talking=true;talk(true)}
   s.onended=()=>{srcs.delete(s);if(my===gen&&!srcs.size&&ctl&&ctl.fin){talking=false;talk(false)}}}
