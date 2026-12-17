@@ -64,9 +64,9 @@ test('показатели сервера для верхней панели: т
   }
 });
 
-test('прежний характер по умолчанию («Мочи») сменяется новым — Personal Computer, свой текст не трогаем', async () => {
+test('прежний характер по умолчанию сменяется новым системным промтом, свой текст не трогаем', async () => {
   const c = await registered(m, 'rename');
-  assert.match(DEF_SYS, /^Тебя зовут Personal Computer/);
+  assert.match(DEF_SYS, /^Ты универсальный агент Personal Computer для разных задач/);
   await c.json('/api/settings', { sys: [...OLD_SYS][0] }, 'PUT');
   assert.equal((await c.json('/api/settings', undefined, 'GET')).j.sys, DEF_SYS);
   await c.json('/api/settings', { sys: 'Ты строгий админ' }, 'PUT');
