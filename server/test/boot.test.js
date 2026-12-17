@@ -244,7 +244,7 @@ test('тема «Космос»: стекло и космос поверх «С�
   assert.deepEqual(errors, []);
 });
 
-test('тема «Космос»: живое небо на видеокарте (глубокий космос, Млечный Путь, явления) и мутное стекло на всём', async () => {
+test('тема «Космос»: живое небо на видеокарте (в тёмном — пастельная дымка) и мутное стекло на всём', async () => {
   const root = path.join(here, '..', '..');
   const r = await fetch(m.base + '/theme-cosmos-sky.js');
   assert.equal(r.status, 200);
@@ -285,7 +285,7 @@ test('тема «Космос»: живое небо на видеокарте (
   assert.match(css, /\.bar:not\(\.tbar\)::after\{[^}]*conic-gradient[^}]*mask-composite:exclude/);
 
   /* песочница браузера: WebGL-заглушка, кадры по requestAnimationFrame, часы — свои */
-  const mk = ({ webgl = true, compiles = true, reduce = false, fbo = true, scheme = 'dark' } = {}) => {
+  const mk = ({ webgl = true, compiles = true, reduce = false, scheme = 'dark' } = {}) => {
     const calls = [], frames = [], listeners = {}, dataset = { theme: 'modern', cosmos: '', scheme }, body = { kids: [], prepend(c) { this.kids.unshift(c); } };
     const clock = { t: 1e6 };
     let progs = 0;
@@ -296,9 +296,8 @@ test('тема «Космос»: живое небо на видеокарте (
         if (k === 'getShaderParameter' || k === 'getProgramParameter') return () => compiles;
         if (k === 'getUniformLocation') return (_, n) => n;
         if (k === 'getParameter') return p => p === 11 ? 8192 : 0;
-        if (k === 'checkFramebufferStatus') return () => fbo ? 10 : 0;
         if (k === 'shaderSource') return (_, src) => calls.push(['src', src]);
-        if (k === 'createProgram') return () => ({ id: ++progs }); /* 1 — светлое небо, 2 — запекание глубины, 3 — кадр */
+        if (k === 'createProgram') return () => ({ id: ++progs }); /* 1 — светлое небо, 2 — тёмная дымка */
         return (...a) => { calls.push([k, ...a]); return {}; };
       },
     });
@@ -315,84 +314,65 @@ test('тема «Космос»: живое небо на видеокарте (
     sb.window = sb;
     vm.runInNewContext(js, sb);
     let now = 1000;
-    /* n кадров через step мс (тёмное небо, пока ничего не летит, рисует 30 кадров в секунду — шаг 34 мс рисует каждый) */
+    /* n кадров через step мс (тёмная дымка рисует 30 кадров в секунду — шаг 34 мс рисует каждый) */
     const tick = (n, step = 34) => { for (let i = 0; i < n; i++) { now += step; clock.t += step; const f = frames.shift(); if (f) f(now); } };
     const count = k => calls.filter(c => c[0] === k).length;
     const last = (k, name) => calls.filter(c => c[0] === k && c[1] === name).at(-1);
-    const bakes = () => calls.filter(c => c[0] === 'useProgram' && c[1] && c[1].id === 2).length;
-    return { sb, calls, frames, dataset, body, canvas, listeners, clock, tick, count, last, bakes };
+    return { sb, calls, frames, dataset, body, canvas, listeners, clock, tick, count, last };
   };
 
-  /* обычный случай: холст позади всего, три программы собраны, глубина запечена в текстуру, кадры идут */
+  /* обычный случай: холст позади всего, две программы собраны (светлое небо и тёмная дымка), кадры идут */
   const a = mk();
   assert.equal(a.body.kids[0], a.canvas);
   assert.equal(a.canvas.id, 'cz-sky'); assert.equal(a.canvas.attrs['aria-hidden'], 'true');
   assert.equal(a.dataset.czgl, '');
   assert.equal(a.frames.length, 1);
-  /* шейдеры: светлое небо, запекание глубины, кадр (у кадра — та же глубина на случай, если текстуры не будет) */
   const frag = a.calls.filter(c => c[0] === 'src' && c[1].includes('gl_FragColor')).map(c => c[1]);
-  assert.equal(frag.length, 3, 'программ ' + frag.length);
-  const [FL, FD, FC] = frag;
+  assert.equal(frag.length, 2, 'программ ' + frag.length);
+  const [FL, FH] = frag;
   for (const k of ['float fbm5', 'vec3 stars(', 'vec3 meteor(', 'vec3 nebCol(']) assert.ok(FL.includes(k), 'светлое: ' + k);
-  for (const k of ['vec4 deep(', 'vec3 galaxy(', 'vec3 emis(', 'vec3 refl(', 'vec3 fstars(']) assert.ok(FD.includes(k) && FC.includes(k), 'глубина: ' + k);
-  for (const k of ['vec3 stars(', 'vec3 meteor(', 'vec3 comet(', 'vec3 nova(', 'texture2D(uS']) assert.ok(FC.includes(k), 'кадр: ' + k);
+  /* тёмное — пастельная дымка: течение дыма, плотность, перелив оттенка, перламутровый отлив, виньетка */
+  for (const k of ['float fbm(', 'vec3 hsv2rgb(', 'float shimmer', 'float film', 'density=smoothstep']) assert.ok(FH.includes(k), 'дымка: ' + k);
   for (const f of frag) {
     assert.ok(f.includes('void main()'));
     assert.equal((f.match(/\{/g) || []).length, (f.match(/\}/g) || []).length, 'скобки шейдера');
     assert.equal((f.match(/\(/g) || []).length, (f.match(/\)/g) || []).length, 'круглые скобки шейдера');
     assert.ok(!/smoothstep\(\s*([0-9.]+)\s*,\s*([0-9.]+)/.test(f.replace(/smoothstep\(\s*([0-9.]+)\s*,\s*([0-9.]+)/g, (s, x, y) => +x < +y ? '' : s)), 'края smoothstep — по возрастанию');
   }
+  const dark = () => a.calls.filter(c => c[0] === 'useProgram' && c[1] && c[1].id === 2).length;
   a.sb.PCCosmos = { cur: 'thinking' };
   a.tick(120);
   assert.ok(a.count('drawArrays') >= 120, 'кадров ' + a.count('drawArrays'));
-  assert.equal(a.canvas.width, 1600, 'тёмное небо — в полном разрешении экрана: звёзды чёткие');
-  assert.deepEqual({ ...a.sb.PCCosmosSky.quality, fps: 0 }, { scale: 1, cap: 0, fps: 0, baked: true, inline: false });
-  assert.equal(a.bakes(), 1, 'глубина запекается один раз, а не каждый кадр'); assert.equal(a.count('texImage2D'), 1);
+  assert.ok(dark() >= 120, 'в тёмном рисует дымка');
+  assert.equal(a.canvas.width, 1200, 'дымка мягкая — холст в три четверти экрана');
+  assert.deepEqual({ ...a.sb.PCCosmosSky.quality, fps: 0 }, { scale: 1, cap: 0, fps: 0 });
   assert.ok(!a.calls.some(c => c[0] === 'warn' || c[0] === 'error'));
-  assert.ok(a.sb.PCCosmosSky.mood.e > 0.9, 'пока думает — небо оживлённее');
+  assert.ok(a.sb.PCCosmosSky.mood.e > 0.9, 'пока думает — дымка живее');
+  const t1 = a.last('uniform1f', 'uT')[2];
   a.sb.PCCosmos.cur = 'success'; a.tick(1);
   assert.ok(a.sb.PCCosmosSky.mood.f > 0.9, 'на успех — вспышка');
+  assert.ok(a.last('uniform1f', 'uT')[2] > t1, 'время дымки идёт');
   a.sb.PCCosmos.cur = 'error'; a.tick(200);
   assert.ok(a.sb.PCCosmosSky.mood.x > 0.9 && a.sb.PCCosmosSky.mood.e < 0.1, 'на ошибку — краснеет');
-  /* явления: за 10 с неба метеор случается сам; комету и новую звезду можно позвать, их положение уходит в шейдер */
-  a.tick(300);
-  const ev = a.sb.PCCosmosSky.events;
-  assert.ok(ev.t > 9 && ev.next.m > ev.t, 'метеоры не летят: ' + JSON.stringify(ev));
-  assert.equal(a.sb.PCCosmosSky.fire('nothing'), false);
-  assert.equal(a.sb.PCCosmosSky.fire('comet'), true); assert.equal(a.sb.PCCosmosSky.fire('nova'), true); assert.equal(a.sb.PCCosmosSky.fire('fireball'), true);
-  a.tick(30);
-  const ev2 = a.sb.PCCosmosSky.events;
-  assert.ok(ev2.comet && ev2.nova && ev2.meteors >= 1, JSON.stringify(ev2));
-  assert.ok(a.last('uniform4fv', 'uC0')[2][3] > 0, 'комета видна');
-  assert.ok(a.last('uniform4fv', 'uN0')[2][2] > 0, 'новая звезда светит');
-  assert.ok(a.last('uniform4fv', 'uM').length && a.last('uniform4fv', 'uMB')[2].some(v => v > 0), 'болид летит');
-  /* окно поменяло размер: глубина перепекается, только когда размер устоялся */
-  const baked = a.bakes();
-  assert.equal(baked, 1);
+  assert.ok(a.last('uniform1f', 'uX')[2] > 0.9);
+  /* окно поменяло размер — холст следом */
   a.sb.innerWidth = 1280; a.listeners.resize(); a.tick(3);
-  assert.equal(a.canvas.width, 1280); assert.equal(a.bakes(), baked, 'перепекает, пока окно тянут');
-  a.tick(10);
-  assert.equal(a.bakes(), baked + 1, 'размер устоялся — глубина перепечена'); assert.equal(a.count('texImage2D'), 2);
-  /* медленная видеокарта: сначала холст меньше (и глубина перепекается под него) */
+  assert.equal(a.canvas.width, 960);
+  /* медленная видеокарта: сначала холст меньше */
   a.tick(300, 70);
   assert.ok(a.sb.PCCosmosSky.quality.scale < 1, 'качество не снизилось');
-  assert.ok(a.bakes() > baked + 1);
   /* светлое оформление: пастельное небо, холст — три четверти экрана (газ мягкий, видеокарте легче) */
+  const before = dark();
   a.dataset.scheme = 'light'; a.sb.PCCosmosSky.sync(); a.tick(5, 20);
   assert.equal(a.canvas.width, Math.round(1280 * 0.75 * a.sb.PCCosmosSky.quality.scale));
+  assert.equal(dark(), before, 'в светлом дымка не рисуется');
   /* тема выключена — кадры останавливаются, CSS-небо возвращается */
   delete a.dataset.cosmos; a.sb.PCCosmosSky.sync();
   assert.equal(a.dataset.czgl, undefined);
-  /* «Уменьшить движение» — один неподвижный кадр (запечь глубину и нарисовать), без цикла */
+  /* «Уменьшить движение» — один неподвижный кадр, без цикла */
   const b = mk({ reduce: true });
   assert.equal(b.frames.length, 0); assert.equal(b.dataset.czgl, '');
-  assert.equal(b.count('drawArrays'), 2); assert.equal(b.bakes(), 1);
-  /* видеокарта не умеет рисовать в текстуру — глубина считается в самом кадре, небо то же, без ошибок */
-  const c = mk({ fbo: false });
-  c.tick(10);
-  assert.equal(c.sb.PCCosmosSky.quality.inline, true); assert.equal(c.sb.PCCosmosSky.quality.baked, false); assert.equal(c.bakes(), 0);
-  assert.ok(c.count('drawArrays') >= 10); assert.equal(c.last('uniform1f', 'uI')[2], 1);
-  assert.ok(c.calls.some(x => x[0] === 'warn')); assert.ok(!c.calls.some(x => x[0] === 'error'));
+  assert.equal(b.count('drawArrays'), 1);
   /* нет WebGL или шейдер не собрался — холста нет, остаётся небо из CSS, без ошибок */
   for (const o of [{ webgl: false }, { compiles: false }]) {
     const d = mk(o);
