@@ -1917,7 +1917,8 @@ const nowMs=()=>performance.now();
    Один движок на всё приложение: голоса → общая шина → мягкий фильтр «лампового» динамика → компрессор → громкость.
    Контекст создаётся только после первого касания или нажатия (иначе браузер его не пустит), в фоне вкладки — тишина.
    «ui» — звуки интерфейса (настройка «8-битные звуки»), «room» — сам компьютер: клавиатура, щелчки, игры, болтовня облачка
-   (настройка «Звуки компьютера»). Пока он читает ответ вслух, звуки притихают, а болтовня облачка молчит */
+   (настройка «Звуки компьютера»). Пока он читает ответ вслух, звуки притихают, а болтовня облачка молчит.
+   В «Космосе» звуки подменяет нейроядро (PCSoundSkin), а sfx.use даёт ему тот же выход и те же правила */
 const SND=(()=>{
  let A=null,bus=null,master=null,NB=null,voices=0,gest=false,duck=1,hidT=0;
  const last={};
@@ -1966,10 +1967,10 @@ const SND=(()=>{
   whistle:['room',300,()=>beep(rand(1200,1800),.12,'sine',.02,200)],sneeze:['room',800,()=>noise(.2,.06,1500)],
   firework:['room',120,()=>noise(.4,.05,900)],
   blip:['blip',45,()=>beep(rand(500,700),.03,'square',.012)],step:['room',80,()=>beep(1320,.025,'square',.014)]};
- const play=(n,...a)=>{const s=L[n];if(!s||!ok(s[0],n,s[1]))return;try{s[2](...a)}catch(e){}};
- return{play,setDuck:d=>{duck=d;level()},level,unlocked:()=>gest};
+ const play=(n,...a)=>{const k=window.PCSoundSkin?.(n),s=k===undefined?L[n]:k;if(!s||!ok(s[0],n,s[1]))return;try{k?s[2]({A,out:master},...a):s[2](...a)}catch(e){}};
+ return{play,use:(c,n,g)=>ok(c,n,g)?{A,out:master}:null,setDuck:d=>{duck=d;level()},level,unlocked:()=>gest};
 })();
-window.sfx=SND.play;window.personalComputerLevel=()=>SND.level();
+window.sfx=SND.play;sfx.use=SND.use;window.personalComputerLevel=()=>SND.level();
 
 /* ================= СЦЕНА: кадр вокруг компьютера, холсты, шрифт, спрайты =================
    Координаты сцены прежние (компьютер стоит в CX,DESK), но на холст попадает только кадр вокруг него: сам компьютер,
@@ -2453,7 +2454,7 @@ function frame(){
  if(cur!=='browsing'){mouseOff[0]*=0.9;mouseOff[1]*=0.9}
  renderScreen(d,st,t);
  const sx=shake>0?Math.round(rand(-shake,shake)):0,sy=shake>0?Math.round(rand(-shake,shake)):0;shake=Math.max(0,shake-dt*6);
- const md=MD();if(md)return md.draw(ctx,{d,st,t,T,dt,cur,TH,THEMES,live,PS,keys,look,bl:blinkVal(),term,snake:snake.s,tetris:tetris.s,pong:APPS.pong.s,power:screenPower,shake,note:note.a});
+ const md=MD();if(md)return md.draw(ctx,{d,st,t,T,dt,cur,TH,THEMES,live,PS,keys,look,bl:blinkVal(),term,snake:snake.s,tetris:tetris.s,pong:APPS.pong.s,power:screenPower,shake,note:note.a,ctx:CTX});
  ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,CW,CH);ctx.setTransform(1,0,0,1,sx-X0,sy-Y0);
  drawShadow(ctx,d);drawMouse(ctx,d);blit(ctx,sa,d);blit(ctx,sb,d);drawNote(ctx,d);drawKeyboard(ctx);drawSeasonal(ctx,d);
  if(d.thought!==undefined)drawThought(ctx,d.thought,d);if(d.rainCloud)drawRainCloud(ctx,d);

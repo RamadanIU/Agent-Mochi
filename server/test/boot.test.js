@@ -146,7 +146,74 @@ test('тема «Современная»: компьютер — векторн
   assert.equal(P.hit(128, 156 - 45, { bx: 0, by: 0 }), 'pc');
 });
 
-test('тема «Космос»: стекло и космос поверх «Современной», вместо ноутбука — нейросеть с анимацией под каждое состояние', async () => {
+/* песочница темы «Космос»: холст — заглушка, которая принимает любые вызовы (пишет их в calls), видеокарта — своя заглушка или нет её;
+   карточки тем в настройках — как в index.html; cfg, save и applyTheme — общие переменные его скрипта настроек */
+const cosmosBox = ({ gl = null } = {}) => {
+  const errors = [], listeners = {}, calls = [], dataset = { theme: 'modern' }, saved = [];
+  const ctx2d = cv => new Proxy({ canvas: cv }, {
+    get(t, k) {
+      if (k in t) return t[k];
+      if (k === 'measureText') return s => ({ width: String(s).length * 4 });
+      if (typeof k === 'string' && k.startsWith('create')) return () => ({ addColorStop() {} });
+      return (...a) => { calls.push(k); };
+    },
+    set(t, k, v) { t[k] = v; return true; },
+  });
+  const canvas = () => { const c = { width: 300, height: 150, getBoundingClientRect: () => ({ left: 10, top: 10, width: 76, height: 76 }), addEventListener() {} }; const x = ctx2d(c); c.getContext = k => k === '2d' || !gl ? x : gl; return c; };
+  const btn = t => { const b = { dataset: { t }, attrs: {}, classList: { on: false, toggle(_, v) { b.on = v; } }, setAttribute(k, v) { b.attrs[k] = v; } }; b.onclick = () => { sb.cfg.theme = t; sb.save(); sb.applyTheme(t); }; return b; };
+  const tg = { buttons: ['girl', 'boy', 'lamp', 'modern'].map(btn), querySelector: s => tg.buttons.find(b => s === '[data-t=cosmos]' && b.dataset.t === 'cosmos') || null, querySelectorAll: () => tg.buttons, append: b => tg.buttons.push(b) };
+  const sb = {
+    matchMedia: () => ({ matches: false, addEventListener() {} }), performance, setTimeout: f => f(),
+    localStorage: { getItem: () => JSON.stringify({ theme: 'modern', cosmos: true }) },
+    MutationObserver: class { observe() {} },
+    document: { readyState: 'complete', documentElement: { dataset }, querySelector: s => s === '.tg' ? tg : null, addEventListener: (k, f) => { listeners[k] = f; },
+      createElement: n => n === 'canvas' ? canvas() : Object.assign(btn(''), { type: '', set innerHTML(v) { this.html = v; } }) },
+    console: { error: (...a) => errors.push(a.join(' ')) },
+    cfg: { theme: 'modern', cosmos: true }, save: () => saved.push({ ...sb.cfg }), applyTheme: t => { dataset.theme = t; },
+  };
+  sb.window = sb;
+  const root = path.join(here, '..', '..'), pub = f => fs.readFileSync(path.join(root, 'server', 'public', f), 'utf8');
+  vm.runInNewContext(pub('pet-modern.js'), sb);
+  const laptop = sb.PCModern;
+  vm.runInNewContext(pub('theme-cosmos.js'), sb);
+  const P = sb.PCModern, main = canvas();
+  main.width = 115; main.height = 100;
+  const g = main.getContext('2d');
+  let T = 0;
+  /* один кадр: так его отдаёт скрипт компьютера в index.html */
+  const frame = (cur, o = {}) => {
+    T += 0.05;
+    P.draw(g, { d: { bx: 0, by: -3, sx: 1, sy: 1, rot: 0.03, cpu: 40, face: { mo: 0.6 }, thought: 1, ...o.d }, st: {}, t: 0.5, T, dt: 0.05, cur,
+      TH: o.amber ? ['#1a0e04', '#5c3409', '#c27415', '#ffb238', '#fff1c9'] : ['#0e0e10', '#3a3a44', '#8f8fa0', '#d8d8e6', '#ffffff'], THEMES: { white: ['#0e0e10', '#3a3a44', '#8f8fa0', '#d8d8e6', '#ffffff'], black: [] },
+      live: o.live || {}, keys: new Float32Array(64), look: { x: 0, y: 0 }, power: o.power ?? 1, shake: o.shake || 0, ctx: { lvl: o.lvl || 0 },
+      PS: ['heart', 'star', 'q', 'bang', 'word', 'glyph', 'ring', 'spark', 'confetti', 'note', 'z', 'other'].map((type, k) => ({ type, x: 100 + k, y: 90, life: 0.5, max: 1, w: 'ХА', ch: '1', col: '#fff', seed: 0.3, vx: 1, vy: -1 })) });
+  };
+  const frames = (n, cur, o) => { for (let i = 0; i < n; i++) frame(cur, o); return P.dbg(); };
+  /* нейроядро в браузере подгружает theme-cosmos.js (тег <script>), тут — сразу в ту же песочницу */
+  const load = () => vm.runInNewContext(pub('theme-cosmos-core.js'), sb);
+  return { sb, P, laptop, g, canvas, frame, frames, load, errors, listeners, calls, dataset, saved, tg };
+};
+/* звуковая карта-заглушка: узлы принимают любые вызовы, start считается, stop сразу «доигрывает» */
+const fakeAudio = () => {
+  const au = { started: 0 };
+  const param = () => ({ value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {}, linearRampToValueAtTime() {}, setTargetAtTime() {}, cancelScheduledValues() {} });
+  const node = () => new Proxy({}, {
+    get(t, k) {
+      if (k in t) return t[k];
+      if (['frequency', 'detune', 'gain', 'Q', 'threshold', 'knee', 'ratio', 'attack', 'release'].includes(k)) return (t[k] = param());
+      if (k === 'start') return () => { au.started++; };
+      if (k === 'stop') return () => { if (t.onended) t.onended(); };
+      return () => {};
+    },
+    set(t, k, v) { t[k] = v; return true; },
+  });
+  au.A = { currentTime: 1, sampleRate: 8000, createBuffer: (c, n) => ({ getChannelData: () => new Float32Array(n) }) };
+  for (const k of ['Oscillator', 'Gain', 'BiquadFilter', 'DynamicsCompressor', 'Convolver', 'BufferSource']) au.A['create' + k] = node;
+  au.out = node();
+  return au;
+};
+
+test('тема «Космос»: стекло и космос поверх «Современной», вместо ноутбука — нейроядро с анимацией под каждое состояние', async () => {
   const root = path.join(here, '..', '..');
   const css = await fetch(m.base + '/theme-cosmos.css');
   assert.equal(css.status, 200);
@@ -155,76 +222,72 @@ test('тема «Космос»: стекло и космос поверх «С�
   assert.match(cssText, /:root\[data-theme=modern\]\[data-cosmos\]\{/);
   assert.match(cssText, /backdrop-filter:var\(--cz-blur\)/);
   assert.match(cssText, /prefers-reduced-motion:reduce/);
-  const r = await fetch(m.base + '/theme-cosmos.js');
-  assert.equal(r.status, 200);
-  assert.match(r.headers.get('content-type'), /^text\/javascript/);
-  const js = await r.text();
+  for (const f of ['theme-cosmos.js', 'theme-cosmos-core.js']) {
+    const r = await fetch(m.base + '/' + f);
+    assert.equal(r.status, 200, f);
+    assert.match(r.headers.get('content-type'), /^text\/javascript/);
+  }
   const src = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-  /* стили подключает theme-modern.css (страница не растёт), скрипт — после ноутбука и до скрипта компьютера; офлайн-кэш хранит оба */
+  /* стили подключает theme-modern.css (страница не растёт), скрипт — после ноутбука и до скрипта компьютера;
+     само нейроядро страница не встраивает — его подгружает theme-cosmos.js, только когда тема включена; офлайн-кэш хранит всё */
   assert.match(fs.readFileSync(path.join(root, 'server', 'public', 'theme-modern.css'), 'utf8'), /^(\/\*[\s\S]*?\*\/\s*)?@import url\(theme-cosmos\.css\);/);
   const at = src.indexOf('<script src="theme-cosmos.js"></script>');
   assert.ok(at > src.indexOf('<script src="pet-modern.js"></script>') && at < src.indexOf('const room=window.personalComputerRoom='));
+  assert.ok(!src.includes('theme-cosmos-core.js'));
+  assert.match(fs.readFileSync(path.join(root, 'server', 'public', 'theme-cosmos.js'), 'utf8'), /s\.src='theme-cosmos-core\.js'/);
   const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
-  assert.match(sw, /'\.\/theme-cosmos\.css'/); assert.match(sw, /'\.\/theme-cosmos\.js'/);
+  for (const f of ['theme-cosmos.css', 'theme-cosmos.js', 'theme-cosmos-core.js']) assert.ok(sw.includes(`'./${f}'`), 'нет в офлайн-кэше: ' + f);
 
-  const errors = [];
-  const ctx2d = cv => new Proxy({ canvas: cv }, {
-    get(t, k) {
-      if (k in t) return t[k];
-      if (k === 'measureText') return s => ({ width: String(s).length * 4 });
-      if (typeof k === 'string' && k.startsWith('create')) return () => ({ addColorStop() {} });
-      return () => {};
-    },
-    set(t, k, v) { t[k] = v; return true; },
-  });
-  const canvas = () => { const c = { width: 300, height: 150, getBoundingClientRect: () => ({ width: 76, height: 76 }) }; const x = ctx2d(c); c.getContext = () => x; return c; };
-  /* карточки тем в настройках — как в index.html; cfg, save и applyTheme — общие переменные его скрипта настроек */
-  const dataset = { theme: 'modern' }, saved = [];
-  const btn = t => { const b = { dataset: { t }, attrs: {}, classList: { on: false, toggle(_, v) { b.on = v; } }, setAttribute(k, v) { b.attrs[k] = v; } }; b.onclick = () => { sb.cfg.theme = t; sb.save(); sb.applyTheme(t); }; return b; };
-  const tg = { buttons: ['girl', 'boy', 'lamp', 'modern'].map(btn), querySelector: s => tg.buttons.find(b => s === '[data-t=cosmos]' && b.dataset.t === 'cosmos') || null, querySelectorAll: () => tg.buttons, append: b => tg.buttons.push(b) };
-  const sb = {
-    matchMedia: () => ({ matches: false, addEventListener() {} }), performance, setTimeout: f => f(),
-    localStorage: { getItem: () => JSON.stringify({ theme: 'modern', cosmos: true }) },
-    MutationObserver: class { observe() {} },
-    document: { readyState: 'complete', documentElement: { dataset }, querySelector: s => s === '.tg' ? tg : null,
-      createElement: n => n === 'canvas' ? canvas() : Object.assign(btn(''), { type: '', set innerHTML(v) { this.html = v; } }) },
-    console: { error: (...a) => errors.push(a.join(' ')) },
-    cfg: { theme: 'modern', cosmos: true }, save: () => saved.push({ ...sb.cfg }), applyTheme: t => { dataset.theme = t; },
-  };
-  sb.window = sb;
-  vm.runInNewContext(fs.readFileSync(path.join(root, 'server', 'public', 'pet-modern.js'), 'utf8'), sb);
-  const laptop = sb.PCModern;
-  vm.runInNewContext(js, sb);
+  const X = cosmosBox(), { P, dataset, tg, errors } = X;
   /* флаг темы ставится ещё до отрисовки — из сохранённых настроек */
   assert.equal(dataset.cosmos, '');
-  const P = sb.PCModern;
-  assert.equal(P.laptop, laptop);
-  assert.deepEqual([...P.box], [...laptop.box], 'кадр тот же, что у ноутбука — размер в панели не меняется');
+  assert.equal(P.laptop, X.laptop);
+  assert.deepEqual([...P.box], [...X.laptop.box], 'кадр тот же, что у ноутбука — размер в панели не меняется');
+  /* пока ядро грузится — в углу тлеет искра */
+  assert.equal(X.frames(3, 'idle').form, 'loading');
+  X.load();
 
-  /* каждое состояние компьютера (из index.html) рисуется без ошибок, и у каждого — своя фигура или эффект */
+  /* каждое состояние компьютера (из index.html) рисуется без ошибок, и у каждого — свой режим ядра: фигура, цвет, поведение */
   const block = src.slice(src.indexOf('const S={'), src.indexOf('/* ================= КАДР ================='));
   const states = [...block.matchAll(/^ ([a-z0-9]+):\{/gm)].map(x => x[1]);
   assert.ok(states.length > 50, 'состояний ' + states.length);
-  const main = canvas(); main.width = 115; main.height = 100;
-  const g = main.getContext();
-  const forms = new Set();
-  let T = 0;
-  for (const cur of states) {
-    for (let i = 0; i < 12; i++) {
-      T += 0.05;
-      P.draw(g, { d: { bx: 0, by: -3, sx: 1, sy: 1, rot: 0.03, face: { mo: 0.6 }, thought: 1, rainCloud: i === 3 ? 1 : 0 }, st: {}, t: i * 0.05, T, dt: 0.05, cur,
-        TH: i > 6 ? ['#1a0e04', '#5c3409', '#c27415', '#ffb238', '#fff1c9'] : ['#0e0e10', '#3a3a44', '#8f8fa0', '#d8d8e6', '#ffffff'], THEMES: { white: ['#0e0e10', '#3a3a44', '#8f8fa0', '#d8d8e6', '#ffffff'], black: [] },
-        live: {}, keys: new Float32Array(64), look: { x: 0, y: 0 }, power: 1, shake: i === 2 ? 1 : 0,
-        PS: ['heart', 'star', 'q', 'bang', 'word', 'glyph', 'ring', 'spark', 'rocket', 'smoke', 'steam', 'confetti', 'note', 'drop', 'rain', 'z', 'plane', 'other'].map((type, k) => ({ type, x: 100 + k, y: 90, life: 0.5, max: 1, w: 'ХА', ch: '1', col: '#fff', seed: 0.3, vx: 1, vy: -1 })) });
-    }
-    const d = P.dbg();
+  const forms = new Set(), shapes = new Set();
+  states.forEach((cur, i) => {
+    const d = X.frames(12, cur, { amber: i % 2, shake: i % 5 === 0 ? 1 : 0, live: { ans: 'Готово! Вот ответ ' + i } });
     assert.equal(d.cur, cur);
-    forms.add(d.form);
-  }
-  assert.ok(forms.size >= 12, 'фигур ' + [...forms].join(','));
+    assert.equal(d.gl, '2d', 'в песочнице нет видеокарты — рисует запасной 2D');
+    forms.add(d.form); shapes.add(d.shape);
+  });
+  assert.ok(forms.size >= 20, 'режимов ' + [...forms].join(','));
+  assert.ok(shapes.size >= 10, 'фигур ' + [...shapes].join(','));
+  assert.equal(X.frames(12, 'rmrf').form, 'danger');
+  assert.equal(X.frames(12, 'thinking').form, 'think');
   assert.equal(P.hit(128, 120, { bx: 0, by: 0 }), 'pc');
-  const boot = canvas(); P.mirror(boot.getContext());
+  const boot = X.canvas(); P.mirror(boot.getContext('2d'));
   assert.equal(boot.width, 76);
+  assert.deepEqual(errors, []);
+
+  /* поведение. Микрофон пишет — ядро слушает (столбики — живой спектр), перестал — успокаивается */
+  const an = { frequencyBinCount: 256, fftSize: 512, context: { sampleRate: 48000 }, getByteFrequencyData: a => a.fill(200) };
+  X.sb.personalComputerMic = () => an;
+  let d = X.frames(12, 'idle');
+  assert.equal(d.form, 'listen'); assert.equal(d.mic, true);
+  /* в работе микрофон режим не перебивает — ядро просто прислушивается */
+  assert.equal(X.frames(12, 'thinking').form, 'think');
+  X.sb.personalComputerMic = () => null;
+  d = X.frames(12, 'idle');
+  assert.equal(d.form, 'idle'); assert.equal(d.mic, false);
+  /* говорит — пульсирует голосом */
+  d = X.frames(12, 'talking', { d: { face: { mo: 0.9 } } });
+  assert.equal(d.form, 'speak'); assert.ok(d.voice > 0.5, 'голос ' + d.voice);
+  /* полный контекст — сбоит */
+  assert.equal(X.frames(2, 'idle', { lvl: 3 }).lvl, 3);
+  /* пишешь в поле ввода — слушает и смотрит на каретку */
+  const inp = { id: 'inp', value: 'привет', selectionStart: 6, getBoundingClientRect: () => ({ left: 100, top: 800, width: 600, height: 40 }) };
+  X.listeners.input({ target: inp, isTrusted: true, inputType: 'insertText' });
+  d = X.frames(12, 'idle');
+  assert.equal(d.typing, true); assert.equal(d.form, 'listen');
+  assert.equal(X.frames(12, 'thinking').form, 'think', 'в работе набор текста режим не перебивает');
   assert.deepEqual(errors, []);
 
   /* карточка «Космос» в настройках: выбор ставит флаг (тема остаётся «Современной»), любая другая тема его снимает */
@@ -232,16 +295,100 @@ test('тема «Космос»: стекло и космос поверх «С�
   assert.ok(cz, 'карточки «Космос» нет');
   assert.equal(cz.on, true);
   tg.buttons.find(b => b.dataset.t === 'girl').onclick();
-  assert.equal(dataset.cosmos, undefined); assert.equal(sb.cfg.cosmos, undefined); assert.equal(dataset.theme, 'girl'); assert.equal(cz.on, false);
+  assert.equal(dataset.cosmos, undefined); assert.equal(X.sb.cfg.cosmos, undefined); assert.equal(dataset.theme, 'girl'); assert.equal(cz.on, false);
   cz.onclick();
   assert.equal(dataset.cosmos, ''); assert.equal(dataset.theme, 'modern');
-  assert.deepEqual(saved.at(-1), { theme: 'modern', cosmos: true });
+  assert.deepEqual(X.saved.at(-1), { theme: 'modern', cosmos: true });
   assert.equal(cz.on, true); assert.equal(tg.buttons.find(b => b.dataset.t === 'modern').on, false);
   /* без флага кадр снова рисует ноутбук «Современной» */
   tg.buttons.find(b => b.dataset.t === 'modern').onclick();
-  P.draw(g, { d: { bx: 0, by: 0, sx: 1, sy: 1, rot: 0, face: {} }, st: {}, t: 1, T: T + 1, dt: 0.05, cur: 'idle', TH: ['#000', '#333', '#666', '#ccc', '#fff'], THEMES: { white: [], black: [] }, live: {}, keys: new Float32Array(64), PS: [], look: { x: 0, y: 0 }, power: 1 });
+  X.frame('idle');
   assert.ok('lid' in P.dbg(), 'в «Современной» должен рисоваться ноутбук');
   assert.deepEqual(errors, []);
+});
+
+test('тема «Космос»: нейроядро рисует видеокарта — сеть, ядро, свечение; нет WebGL или шейдер не собрался — тот же мозг в 2D', () => {
+  for (const compiles of [true, false]) {
+    const glCalls = new Set();
+    const gl = new Proxy({ COMPILE_STATUS: 1, LINK_STATUS: 2, ACTIVE_UNIFORMS: 3 }, {
+      get(t, k) {
+        if (k in t) return t[k];
+        if (k === 'getShaderParameter' || k === 'getProgramParameter') return () => compiles;
+        if (k === 'isContextLost') return () => false;
+        if (k === 'getActiveUniform' || k === 'getExtension') return () => null;
+        return () => { glCalls.add(k); return {}; };
+      },
+    });
+    const X = cosmosBox({ gl });
+    X.load();
+    for (const cur of ['idle', 'thinking', 'rmrf', 'listening', 'searching', 'answer'])
+      assert.equal(X.frames(10, cur).gl, compiles ? 'webgl2' : '2d');
+    if (compiles) {
+      /* сцена → свечение (уменьшенные копии) → итог на прозрачном фоне, и в панель — одной картинкой */
+      for (const k of ['createProgram', 'compileShader', 'linkProgram', 'texImage2D', 'framebufferTexture2D', 'bufferData', 'drawArrays', 'blendFunc']) assert.ok(glCalls.has(k), 'нет ' + k);
+      assert.ok(X.calls.includes('drawImage'));
+    } else assert.ok(X.calls.includes('stroke') || X.calls.includes('drawImage'), 'запасной 2D ничего не нарисовал');
+    const boot = X.canvas(); X.P.mirror(boot.getContext('2d'));
+    assert.equal(boot.width, 76);
+    assert.deepEqual(X.errors, []);
+  }
+});
+
+test('тема «Космос»: свои звуки нейросети — каждый звук приложения переозвучен, громкость и выключатели — общие', () => {
+  const root = path.join(here, '..', '..');
+  const src = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  /* звуковой движок index.html спрашивает тему: undefined — прежний звук, [категория, интервал, звук] — свой, null — тишина;
+     sfx.use — тот же выход и те же правила (громкость, «Звуки компьютера», приглушение во время озвучки) для звуков самой сети */
+  assert.match(src, /const play=\(n,\.\.\.a\)=>\{const k=window\.PCSoundSkin\?\.\(n\),s=k===undefined\?L\[n\]:k;if\(!s\|\|!ok\(s\[0\],n,s\[1\]\)\)return;/);
+  assert.match(src, /use:\(c,n,g\)=>ok\(c,n,g\)\?\{A,out:master\}:null/);
+  assert.match(src, /window\.sfx=SND\.play;sfx\.use=SND\.use;/);
+  assert.match(src, /power:screenPower,shake,note:note\.a,ctx:CTX\}\);/);
+  /* голос (voice.js) отдаёт ядру анализаторы: микрофона — пока записываешь, озвучки — пока говорит */
+  const voice = fs.readFileSync(path.join(root, 'server', 'public', 'voice.js'), 'utf8');
+  assert.match(voice, /window\.personalComputerMic=\(\)=>/);
+  assert.match(voice, /window\.personalComputerVoice=\(\)=>/);
+  const L = src.slice(src.indexOf(' const L={'), src.indexOf(' const play=(n,'));
+  const names = [...L.matchAll(/([a-z]+):\['(ui|room|blip)',/g)].map(x => [x[1], x[2]]);
+  assert.ok(names.length >= 30, 'звуков ' + names.length);
+
+  const X = cosmosBox(), au = fakeAudio(), quiet = [];
+  X.load();
+  X.frames(3, 'idle');
+  for (const [n, cat] of names) {
+    const s = X.sb.PCSoundSkin(n);
+    assert.notEqual(s, undefined, n);
+    if (s === null) { quiet.push(n); continue; }
+    assert.equal(s[0], cat, n + ': категория — как у прежнего звука (её выключают настройки)');
+    assert.ok(s[1] >= 0, n);
+    const before = au.started;
+    s[2]({ A: au.A, out: au.out });
+    assert.ok(au.started > before, n + ' молчит');
+  }
+  assert.deepEqual(quiet, ['sip']);
+  /* тема выключена — прежние звуки */
+  delete X.dataset.cosmos;
+  assert.equal(X.sb.PCSoundSkin('send'), undefined);
+  X.dataset.cosmos = '';
+
+  /* свои звуки сети и гул ядра в работе — через общий движок: выключены звуки — молчат */
+  let allow = true;
+  const used = new Set();
+  X.sb.sfx = () => {};
+  X.sb.sfx.use = (c, n) => { used.add(n); return allow ? { A: au.A, out: au.out } : null; };
+  let before = au.started;
+  X.frames(20, 'thinking');
+  assert.ok(used.has('cz-hum') && au.started > before, 'гул ядра не завёлся');
+  X.sb.personalComputerMic = () => ({ frequencyBinCount: 64, fftSize: 128, getByteFrequencyData() {} });
+  X.frames(3, 'idle');
+  X.listeners.input({ target: { id: 'inp', value: 'а', selectionStart: 1, getBoundingClientRect: () => ({ left: 0, top: 0, width: 300, height: 40 }) }, isTrusted: true, inputType: 'insertText' });
+  X.frames(3, 'idle');
+  X.frames(20, 'rmrf');
+  for (const n of ['cz-ear', 'cz-key', 'cz-danger']) assert.ok(used.has(n), 'не прозвучал ' + n);
+  allow = false;
+  before = au.started;
+  X.frames(20, 'rmrf');
+  assert.equal(au.started, before, 'звуки выключены, а сеть играет');
+  assert.deepEqual(X.errors, []);
 });
 
 test('тема «Космос»: живое небо на видеокарте (в тёмном — пастельная дымка) и мутное стекло на всём', async () => {
