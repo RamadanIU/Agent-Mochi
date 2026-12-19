@@ -41,6 +41,7 @@ import * as STT from './stt.js';
 import * as TL from './ttslive.js';
 import * as TR from './tokenrouter.js';
 import { handleGateway, modelList } from './gateway.js';
+import * as SIM from './sim/index.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const VERSION = JSON.parse(fs.readFileSync(path.join(here, '..', 'package.json'), 'utf8')).version;
@@ -152,6 +153,7 @@ const STATIC = {
   '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'],
   '/srv/client.js': [path.join('server', 'public', 'client.js'), 'text/javascript; charset=utf-8'],
   '/srv/insight.js': [path.join('server', 'public', 'insight.js'), 'text/javascript; charset=utf-8'],
+  '/srv/sim.js': [path.join('server', 'public', 'sim.js'), 'text/javascript; charset=utf-8'],
   '/srv/voice.js': [path.join('server', 'public', 'voice.js'), 'text/javascript; charset=utf-8'],
   '/srv/welcome.js': [path.join('server', 'public', 'welcome.js'), 'text/javascript; charset=utf-8'],
   '/srv/stt-worklet.js': [path.join('server', 'public', 'stt-worklet.js'), 'text/javascript; charset=utf-8'],
@@ -318,6 +320,8 @@ function putSettings(c, b) {
   else if (moved && P[cur]?.model) s.model = P[cur].model;
   if (b.sys !== undefined) s.sys = String(b.sys).trim().slice(0, 20000) || DEF_SETTINGS.sys;
   if (b.vis !== undefined) { s.vis = !!b.vis; c.noVis = 0; }
+  /* «Симуляция апокалипсиса» (sim/): только переключатель; её настройки — PUT /api/sim/config */
+  if (b.sim !== undefined) s.sim = !!b.sim;
   if (b.stepLimit !== undefined) s.stepLimit = !!b.stepLimit;
   if (b.think !== undefined) s.think = !!b.think;
   /* уровень размышления (Coarena): '' — как решит модель */
@@ -848,6 +852,8 @@ async function api(req, res, url) {
   if (!u) throw new HttpErr(401, 'нужен вход');
   if (p.startsWith('/api/fs/')) return fsApi(req, res, u, url);
   const chat = getChat(u);
+  /* симуляция апокалипсиса: свой мир, свои маршруты (sim/index.js) */
+  if (p === '/api/sim' || p.startsWith('/api/sim/')) return SIM.api(req, res, url, chat, { json, jbody, sec: SEC });
 
   switch (p) {
     case '/api/logout':
@@ -870,7 +876,7 @@ async function api(req, res, url) {
     case '/api/welcome': if (M === 'GET') return json(res, 200, await welcomeInfo(u)); break;
     case '/api/settings':
       if (M === 'GET') return json(res, 200, pubSettings(chat));
-      if (M === 'PUT') { putSettings(chat, await jbody(req)); return json(res, 200, pubSettings(chat)); }
+      if (M === 'PUT') { putSettings(chat, await jbody(req)); SIM.settingsChanged(chat); return json(res, 200, pubSettings(chat)); }
       break;
     case '/api/models': if (M === 'POST') return json(res, 200, await models(chat, await jbody(req))); break;
     /* субагенты (настройки → Модель → «Субагенты»): провайдеры, доступность и модели — то же, что видит list_subagent_models.
@@ -1230,6 +1236,7 @@ export function startServer() {
   PX.initProxy();
   TG.initTelegram(A.listUsers);
   resumeAll(A.listUsers());
+  SIM.resume(A.listUsers(), getChat);
   /* MCP-серверы (и предустановленный поиск в интернете) подключаем заранее: иначе первое сообщение после перезапуска
      ждёт их (см. toolsSoon в ext.js). Заодно у каждого пользователя появляются предустановленные серверы */
   for (const u of A.listUsers()) X.warmExt(u);
