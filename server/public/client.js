@@ -2546,6 +2546,7 @@ pane.append(fAcct, fTg);
 lxPane.append(pane);
 const tgBtn = (txt, fn) => { const b = document.createElement('button'); b.className = 'pbtn'; b.type = 'button'; b.innerHTML = '<span></span>'; b.firstChild.textContent = txt; b.onclick = fn; return b; };
 async function refreshPane() {
+  simSync();
   try {
     const [a, t] = await Promise.all([api('api/account'), api('api/telegram')]);
     api('api/update').then(updState).catch(() => {});
@@ -2607,6 +2608,32 @@ const logout = async all => {
 };
 $('#s-out').onclick = () => logout(false);
 $('#s-outall').onclick = () => logout(true);
+
+/* ---------- «Симуляция апокалипсиса» (server/lib/sim/) ----------
+   Здесь — только переключатель (settings.json → sim) и кнопка экрана наблюдения. Сам экран — srv/sim.js: страница скачивает
+   его, только когда режим включён */
+const fSim = fold('sim', 'Симуляция апокалипсиса');
+fSim.body.innerHTML = `<label class="sw"><span>Симуляция апокалипсиса<small>Отдельный мир 2028 года: ИИ «Сойка» каждое утро делает обход после ядерной войны, рядом — второй ИИ «Кедр». Своя модель, свои инструменты, свой экран наблюдения; с обычными чатами не пересекается</small></span><input type="checkbox" role="switch" id="s-sim"></label>
+<div class="row2"><button class="pbtn" type="button" id="s-simgo" hidden><span>Открыть экран наблюдения</span></button></div>`;
+pane.append(fSim);
+let simLoad = null;
+const simScript = () => simLoad || (simLoad = new Promise((ok, no) => {
+  const s = document.createElement('script'); s.src = 'srv/sim.js'; s.onload = ok;
+  s.onerror = () => { simLoad = null; s.remove(); no(new Error('не загрузился srv/sim.js')); };
+  document.head.append(s);
+}));
+function simSync() {
+  const on = !!(srvSet && srvSet.sim);
+  $('#s-sim').checked = on; $('#s-simgo').hidden = !on; foldMeta(fSim, on ? 'включена' : 'выключена');
+  if (on) simScript().then(() => window.personalComputerSim && personalComputerSim.mount()).catch(() => {});
+  else if (window.personalComputerSim) personalComputerSim.unmount();
+}
+$('#s-sim').onchange = async e => {
+  const want = e.target.checked;
+  try { srvSet = await api('api/settings', { method: 'PUT', json: { sim: want } }); mirror(); } catch (x) { e.target.checked = !want; }
+  simSync();
+};
+$('#s-simgo').onclick = () => simScript().then(() => { $('#dlg').close(); personalComputerSim.open(); }).catch(() => {});
 
 /* ---------- обновления ----------
    Сервер сам смотрит на GitHub, что нового. Если вышла новая версия, администратору при входе
