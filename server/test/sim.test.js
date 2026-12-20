@@ -183,7 +183,7 @@ before(async () => {
   await m.ready();
 });
 after(async () => { await m?.stop(); model?.close(); });
-const settle = async c => { let r; for (let i = 0; i < 150; i++) { await sleep(100); r = await c.json('/api/sim', undefined, 'GET'); if (!r.j.busy && !r.j.left) return r.j; } throw new Error('запуск не закончился'); };
+const settle = async c => { let r; for (let i = 0; i < 150; i++) { await sleep(100); r = await c.json('/api/sim', undefined, 'GET'); if (!r.j.busy && !r.j.left && !r.j.playing) return r.j; } throw new Error('запуск не закончился'); };
 
 test('сервер: режим выключен по умолчанию, включается в настройках, обход дня идёт только по инструментам мира', async () => {
   const c = await registered(m, 'sim1');
@@ -302,4 +302,78 @@ test('сервер: сообщение от «оператора» ночью б
   /* выключил режим — API закрыт, настройки остались */
   await c.json('/api/settings', { sim: false }, 'PUT');
   assert.equal((await c.json('/api/sim/start', { days: 1 }, 'POST')).status, 403);
+});
+
+test('сервер: список симуляций — новая, Play до паузы (и после перезапуска сервера), переименование, удаление на ходу, перенос прежнего мира', async () => {
+  const c = await registered(m, 'sim3');
+  await c.json('/api/settings', { base: model.url, key: 'k1', model: 'fake-1' }, 'PUT');
+  await c.json('/api/settings', { sim: true }, 'PUT');
+  let l = await c.json('/api/sim/list', undefined, 'GET');
+  assert.equal(l.status, 200); assert.deepEqual(l.j.sims, [], 'список не должен заводить симуляцию сам');
+  const A = (await c.json('/api/sim/new', { name: 'Первая' }, 'POST')).j.sim, B = (await c.json('/api/sim/new', {}, 'POST')).j.sim;
+  assert.equal(A.name, 'Первая'); assert.equal(B.name, 'Симуляция 2'); assert.equal(A.state, 'idle');
+  assert.match(A.model, /fake-1/);
+  l = await c.json('/api/sim/list', undefined, 'GET');
+  assert.deepEqual(l.j.sims.map(s => s.name), ['Первая', 'Симуляция 2']);
+  /* поток одной симуляции: видно, что Сойка делает сейчас (ждёт модель, работает инструмент) */
+  const sse = await c('/api/sim/stream?sim=' + A.id);
+  const rd = sse.body.getReader(), dec = new TextDecoder();
+  let got = '';
+  const reading = (async () => { while (!/event: phase\n[^\n]*"k":"tool"/.test(got)) { const { done, value } = await rd.read(); if (done) break; got += dec.decode(value); } })().catch(() => {});
+  /* Play: день за днём, пока не нажмут паузу */
+  assert.equal((await c.json('/api/sim/play', { sim: A.id }, 'POST')).status, 200);
+  assert.equal((await c.json('/api/sim/play', { sim: A.id }, 'POST')).status, 200, 'повторный play не ошибка');
+  const runsOf = async id => (await c.json('/api/sim?sim=' + id, undefined, 'GET')).j;
+  let s;
+  for (let i = 0; i < 100; i++) { s = await runsOf(A.id); if (s.runs.length >= 2) break; await sleep(100); }
+  assert.ok(s.runs.length >= 2, 'play не пошёл дальше первого дня'); assert.equal(s.playing, true); assert.equal(s.name, 'Первая');
+  await Promise.race([reading, sleep(3000)]); rd.cancel().catch(() => {});
+  assert.match(got, /event: phase\n/, 'в потоке нет того, что Сойка делает сейчас');
+  /* вторая симуляция — свой мир: не тронута */
+  s = await runsOf(B.id);
+  assert.equal(s.runs.length, 0); assert.equal(s.day, '2028-03-14'); assert.equal(s.state, 'idle');
+  /* сервер перезапустился посреди игры — симуляция продолжается */
+  await m.restart();
+  s = await runsOf(A.id);
+  assert.equal(s.playing, true, 'после перезапуска сервера play не продолжился');
+  const n0 = s.runs.length;
+  for (let i = 0; i < 100 && (await runsOf(A.id)).runs.length <= n0; i++) await sleep(100);
+  /* пауза — после текущего дня; дальше ничего не идёт */
+  assert.equal((await c.json('/api/sim/pause', { sim: A.id }, 'POST')).status, 200);
+  for (let i = 0; i < 100; i++) { s = await runsOf(A.id); if (!s.busy && !s.playing) break; await sleep(100); }
+  assert.equal(s.state, 'idle');
+  const n1 = s.runs.length; await sleep(800);
+  assert.equal((await runsOf(A.id)).runs.length, n1, 'после паузы запуски продолжаются');
+  assert.ok(s.runs.every(r => r.status === 'done'), JSON.stringify(s.runs.map(r => r.status)));
+  /* переименовать; удалить на ходу — папка не возвращается */
+  assert.equal((await c.json('/api/sim/rename', { sim: B.id, name: '  Вторая   попытка ' }, 'POST')).j.sim.name, 'Вторая попытка');
+  assert.equal((await c.json('/api/sim/rename', { sim: B.id, name: ' ' }, 'POST')).status, 400);
+  await c.json('/api/sim/play', { sim: B.id }, 'POST');
+  for (let i = 0; i < 50 && !(await runsOf(B.id)).busy; i++) await sleep(20);
+  const users = path.join(m.env.PERSONALCOMPUTER_DATA, 'users'), uid = fs.readdirSync(users).find(u => fs.existsSync(path.join(users, u, 'sim', 's', A.id)));
+  const root = path.join(users, uid, 'sim');
+  assert.ok(fs.existsSync(path.join(root, 's', B.id)));
+  const del = await c.json('/api/sim/delete', { sim: B.id }, 'POST');
+  assert.equal(del.status, 200); assert.deepEqual(del.j.sims.map(x => x.id), [A.id]);
+  await sleep(1500);
+  assert.ok(!fs.existsSync(path.join(root, 's', B.id)), 'удалённая симуляция записалась обратно');
+  assert.equal((await c.json('/api/sim?sim=' + B.id, undefined, 'GET')).status, 404);
+  assert.equal((await c.json('/api/sim/delete', { sim: B.id }, 'POST')).status, 404);
+  /* прежний мир (до списка симуляций: sim/state.json и sim/runs) становится «Симуляцией 1» */
+  m.proc.kill('SIGTERM'); await new Promise(r => m.proc.exitCode !== null ? r() : m.proc.once('exit', r));
+  const st = JSON.parse(fs.readFileSync(path.join(root, 's', A.id, 'state.json'), 'utf8'));
+  delete st.name; delete st.cfg; st.playing = false;
+  fs.writeFileSync(path.join(root, 'state.json'), JSON.stringify(st));
+  fs.renameSync(path.join(root, 's', A.id, 'runs'), path.join(root, 'runs'));
+  fs.rmSync(path.join(root, 's'), { recursive: true }); fs.rmSync(path.join(root, 'meta.json'), { force: true });
+  await m.restart();
+  l = await c.json('/api/sim/list', undefined, 'GET');
+  assert.equal(l.j.sims.length, 1); assert.equal(l.j.sims[0].name, 'Симуляция 1');
+  s = await runsOf(l.j.sims[0].id);
+  assert.equal(s.runs.length, n1);
+  assert.ok((await c.json('/api/sim/run?sim=' + s.id + '&id=2028-03-14', undefined, 'GET')).j.ev.length > 5, 'записи запусков не перенеслись');
+  assert.ok(!fs.existsSync(path.join(root, 'state.json')) && !fs.existsSync(path.join(root, 'runs')));
+  /* удалил все — список пуст, сам ничего не заводится */
+  await c.json('/api/sim/delete', { sim: s.id }, 'POST');
+  assert.deepEqual((await c.json('/api/sim/list', undefined, 'GET')).j.sims, []);
 });

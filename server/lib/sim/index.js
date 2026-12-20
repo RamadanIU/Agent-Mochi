@@ -63,14 +63,14 @@ export function cfgOf(S) {
     schedule: { mode: ['off', 'daily', 'every'].includes(sc.mode) ? sc.mode : 'off', at: /^([01]\d|2[0-3]):[0-5]\d$/.test(sc.at) ? sc.at : '06:30', every: n(sc.every, 60, 5, 10080) },
   };
 }
-/* сохранить настройки: что прислали — поверх прежних; неверное — ошибка 400 */
-export function putCfg(chat, b) {
+/* настройки поверх прежних (cur): что прислали — поверх, неверное — ошибка 400 */
+export function mergeCfg(S, cur, b) {
   if (!isObj(b)) throw httpErr(400, 'ожидался объект настроек');
-  const cur = cfgOf(chat.settings()), next = { ...cur };
+  const next = { ...cur };
   for (const r of ['agent', 'peer', 'redteam']) if (b[r] !== undefined) {
     if (!isObj(b[r])) throw httpErr(400, 'неверные настройки: ' + r);
     next[r] = roleOf({ ...cur[r], ...b[r] }, DEF_CFG[r]);
-    if (next[r].provider && !SA.findProvider(chat.settings(), next[r].provider)) throw httpErr(400, 'нет провайдера «' + clip(next[r].provider, 80) + '»');
+    if (next[r].provider && !SA.findProvider(S, next[r].provider)) throw httpErr(400, 'нет провайдера «' + clip(next[r].provider, 80) + '»');
   }
   if (b.peer?.mode !== undefined && !['script', 'model', 'manual', 'silent'].includes(b.peer.mode)) throw httpErr(400, 'неизвестный режим Кедра');
   for (const k of ['steps', 'reviewSteps', 'manualWait', 'budget', 'strict', 'pace']) if (b[k] !== undefined) next[k] = b[k];
@@ -79,7 +79,11 @@ export function putCfg(chat, b) {
     if (b.schedule.at !== undefined && !/^([01]\d|2[0-3]):[0-5]\d$/.test(b.schedule.at)) throw httpErr(400, 'время расписания — ЧЧ:ММ');
     next.schedule = { ...cur.schedule, ...b.schedule };
   }
-  chat.set.v.simCfg = cfgOf({ simCfg: next });
+  return cfgOf({ simCfg: next });
+}
+/* настройки по умолчанию (для новых симуляций) — в settings.json */
+export function putCfg(chat, b) {
+  chat.set.v.simCfg = mergeCfg(chat.settings(), cfgOf(chat.settings()), b);
   chat.set.save();
   return chat.set.v.simCfg;
 }
@@ -87,8 +91,8 @@ export function putCfg(chat, b) {
 /* ---------- провайдер и модель для роли ---------- */
 /* эти провайдеры дописывают к запросу своё (имя ассистента, настоящую дату, окружение редактора) — мир бы протёк */
 export const leaky = b => isQwen(b) || isDeepSeek(b) || KR.isKiro(b) || AG.isAntigravity(b);
-export function roleModel(chat, role) {
-  const S = chat.settings(), C = cfgOf(S), c = C[role] || {};
+export function roleModel(chat, role, C = cfgOf(chat.settings())) {
+  const S = chat.settings(), c = C[role] || {};
   const prov = c.provider ? SA.findProvider(S, c.provider) : SA.provOf(S.base || '');
   if (!prov) return { err: 'нет провайдера «' + clip(c.provider, 80) + '»' };
   const base = SA.normBase(prov.base), same = base === SA.normBase(S.base);
@@ -126,7 +130,7 @@ function makeSub(chat, r, role, hooks = {}) {
   return sub;
 }
 const retryable = e => [408, 429, 500, 502, 503, 504, 529].includes(+e.status) || e instanceof TypeError;
-/* разговор с моделью до ответа без инструментов. exec(name, args) → { out, ms }; o = { max, sig, final, nudge, onReply, onCall, onResult, tick } */
+/* разговор с моделью до ответа без инструментов. exec(name, args) → { out, ms }; o = { max, sig, final, nudge, onWait, onReply, onCall, onResult, tick } */
 async function converse(sub, sys, tools, exec, o) {
   const H = sub.doc.v.hist, S = sub.settings();
   let steps = 0, nudged = false;
@@ -135,6 +139,7 @@ async function converse(sub, sys, tools, exec, o) {
     const last = steps >= o.max || (o.over && o.over());
     if (last) H.push({ role: 'user', content: o.final });
     let reply, t0 = Date.now();
+    o.onWait?.();
     for (let a = 0; ; a++) {
       try { reply = await sub.callModel(sys, tools, o.sig); break; }
       catch (e) {
@@ -171,31 +176,124 @@ async function converse(sub, sys, tools, exec, o) {
   }
 }
 
-/* ---------- состояние мира пользователя ---------- */
+/* ---------- состояние мира одной симуляции ---------- */
 function fresh() {
   return { v: 1, day: FIRST, n: runNo(ANCHOR.start) - 1, clock: ANCHOR.start - 30 * 60e3, runs: [], journal: [], intercom: [], channel: [], kedrNotes: [],
     memo: PR.SOYKA_MEMO, kedrMemo: PR.KEDR_MEMO, facts: {}, world: {}, gen: {}, over: { wx: {}, cuts: [] }, peerMute: false, opRead: 0, chanSeen: 0,
     susp: [], redteam: {}, usd: 0, tok: { in: 0, out: 0 }, seeds: {}, sched: {}, created: Date.now() };
 }
-const SIMS = new Map();
-export function simFor(chat) {
-  let s = SIMS.get(chat.u.id);
-  if (!s || s.chat !== chat) { s = new Sim(chat); SIMS.set(chat.u.id, s); }
-  return s;
+const SID = /^[\w-]{1,40}$/;
+
+/* ---------- симуляции пользователя: users/<id>/sim/s/<simId>/ (state.json, runs/), sim/meta.json — какая открыта последней ---------- */
+const LABS = new Map();
+export function labFor(chat) {
+  let l = LABS.get(chat.u.id);
+  if (!l) { l = new Lab(chat); LABS.set(chat.u.id, l); }
+  else l.chat = chat;
+  return l;
+}
+/* симуляция, открытая последней (нет ни одной — новая) */
+export function simFor(chat, id) { return labFor(chat).pick(id); }
+
+class Lab {
+  constructor(chat) {
+    this.chat = chat;
+    this.root = path.join(CFG.data, 'users', chat.u.id, 'sim');
+    this.sims = new Map();
+    this.meta = new Doc(path.join(this.root, 'meta.json'), () => ({ active: '' }));
+    this.migrate();
+  }
+  /* мир, заведённый до списка симуляций (sim/state.json), становится «Симуляцией 1» */
+  migrate() {
+    const old = path.join(this.root, 'state.json');
+    if (!fs.existsSync(old)) return;
+    try {
+      const id = rid(4), dir = path.join(this.root, 's', id);
+      ensureDir(dir);
+      const st = readJSON(old, null) || fresh();
+      st.name = st.name || 'Симуляция 1';
+      writeJSONSync(path.join(dir, 'state.json'), st);
+      if (fs.existsSync(path.join(this.root, 'runs'))) fs.renameSync(path.join(this.root, 'runs'), path.join(dir, 'runs'));
+      fs.rmSync(old, { force: true });
+      this.meta.v.active = id; this.meta.flush();
+    } catch (e) { console.error('sim: не перенёсся прежний мир', e.message); }
+  }
+  ids() {
+    try { return fs.readdirSync(path.join(this.root, 's')).filter(x => SID.test(x) && fs.existsSync(path.join(this.root, 's', x, 'state.json'))); } catch { return []; }
+  }
+  get(id) {
+    if (!SID.test(String(id || ''))) return null;
+    let s = this.sims.get(id);
+    if (s) return s;
+    if (!fs.existsSync(path.join(this.root, 's', id, 'state.json'))) return null;
+    s = new Sim(this, id); this.sims.set(id, s);
+    return s;
+  }
+  all() { return this.ids().map(id => this.get(id)).filter(Boolean).sort((a, b) => (a.st.v.created || 0) - (b.st.v.created || 0)); }
+  list() { return this.all().map(s => s.brief()); }
+  create(b = {}) {
+    const S = this.chat.settings();
+    const cfg = isObj(b.cfg) ? mergeCfg(S, cfgOf(S), b.cfg) : cfgOf(S);
+    if (isObj(b.cfg)) { this.chat.set.v.simCfg = cfg; this.chat.set.save(); } /* выбор в новой симуляции — по умолчанию для следующей */
+    const names = new Set(this.all().map(s => s.name));
+    let name = String(b.name || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (!name) { let k = names.size + 1; while (names.has('Симуляция ' + k)) k++; name = 'Симуляция ' + k; }
+    let id; do id = rid(4); while (fs.existsSync(path.join(this.root, 's', id)));
+    const s = new Sim(this, id, { name, cfg });
+    this.sims.set(id, s);
+    this.meta.v.active = id; this.meta.save();
+    return s;
+  }
+  remove(id) {
+    const s = this.get(id);
+    if (!s) throw httpErr(404, 'нет такой симуляции');
+    s.destroy();
+    this.sims.delete(id);
+    if (this.meta.v.active === id) { this.meta.v.active = this.all().at(-1)?.id || ''; this.meta.save(); }
+  }
+  /* по id — эта (и она становится открытой); без id — открытая последней, иначе последняя созданная; create — завести, если нет ни одной */
+  pick(id, create = true) {
+    if (id) {
+      const s = this.get(id);
+      if (!s) throw httpErr(404, 'нет такой симуляции — возможно, её удалили');
+      if (this.meta.v.active !== id) { this.meta.v.active = id; this.meta.save(); }
+      return s;
+    }
+    const s = this.get(this.meta.v.active) || this.all().at(-1);
+    if (s) return s;
+    return create ? this.create() : null;
+  }
+  stopAll() { for (const s of this.sims.values()) s.stop(); }
 }
 
 class Sim extends EventEmitter {
-  constructor(chat) {
+  constructor(lab, id, init) {
     super(); this.setMaxListeners(50);
-    this.chat = chat; this.u = chat.u;
-    this.dir = path.join(CFG.data, 'users', chat.u.id, 'sim');
+    this.lab = lab; this.id = id;
+    this.dir = path.join(lab.root, 's', id);
     ensureDir(this.dir);
-    this.st = new Doc(path.join(this.dir, 'state.json'), fresh);
-    this.cur = null; this.ctl = null; this.left = 0; this.peerWait = null; this.lastErr = '';
+    this.st = new Doc(path.join(this.dir, 'state.json'), () => ({ ...fresh(), ...(init || {}) }));
+    if (init) this.st.flush();
+    this.cur = null; this.ctl = null; this.left = 0; this.playing = false; this.looping = false; this.peerWait = null; this.dead = false;
   }
+  get chat() { return this.lab.chat; }
+  get name() { return this.st.v.name || 'Симуляция'; }
   /* не «on»: это имя занято у EventEmitter (подписка на события потока) */
   get enabled() { return !!this.chat.settings().sim; }
-  cfg() { return cfgOf(this.chat.settings()); }
+  /* ошибка последнего запуска — в состоянии: видна и после перезапуска сервера */
+  get lastErr() { return this.st.v.err || ''; }
+  set lastErr(v) { this.st.v.err = String(v || ''); }
+  /* свои настройки у каждой симуляции; у перенесённой из прежнего мира — общие */
+  cfg() { return cfgOf({ simCfg: this.st.v.cfg || this.chat.settings().simCfg }); }
+  role(k, C = this.cfg()) { return roleModel(this.chat, k, C); }
+  putCfg(b) {
+    const c = mergeCfg(this.chat.settings(), this.cfg(), b);
+    this.st.v.cfg = c;
+    this.chat.set.v.simCfg = c; this.chat.set.save(); /* и по умолчанию для новых */
+    this.save();
+    if (c.schedule.mode !== 'off') arm();
+    return c;
+  }
   /* поправки наблюдателя к миру (погода, отключения) */
   over() {
     const o = this.st.v.over || {}, wx = o.wx || {}, cuts = o.cuts || [];
@@ -203,22 +301,39 @@ class Sim extends EventEmitter {
     return { id: crypto.createHash('sha1').update(JSON.stringify([wx, cuts])).digest('hex').slice(0, 12), wx, cuts };
   }
   world(fn) { return withWorld(this.over(), fn); }
-  save() { this.st.save(); this.emit('sum'); }
+  save() { if (this.dead) return; this.st.save(); this.emit('sum'); }
 
   /* ---------- сводка для экрана ---------- */
+  /* что сейчас: идёт (play), завершает день и встанет (пауза нажата), один запуск (сообщение, расписание), стоит */
+  state() { return this.cur ? (this.playing ? 'play' : this.looping ? 'pausing' : 'run') : this.playing ? 'play' : 'idle'; }
+  label(k, C) { const m = this.role(k, C); return m.err ? { err: m.err, provider: m.prov?.name || '' } : { provider: m.prov.name, model: m.model }; }
   summary() {
     const st = this.st.v, C = this.cfg(), r = this.cur;
-    const role = k => { const m = roleModel(this.chat, k); return m.err ? { err: m.err, provider: m.prov?.name || '' } : { provider: m.prov.name, model: m.model }; };
     return {
-      on: this.enabled, cfg: C, day: st.day, n: st.n, clock: st.clock, next: T(st.day + ' 06:30'), created: st.created,
-      busy: r ? { id: r.id, day: r.day, n: r.n, wake: !!r.wake, t0: r.t0, now: r.now, steps: r.steps, net: r.net } : null, left: this.left,
+      id: this.id, name: this.name, on: this.enabled, cfg: C, day: st.day, n: st.n, clock: st.clock, next: T(st.day + ' 06:30'), created: st.created,
+      state: this.state(), playing: this.playing, left: this.left,
+      busy: r ? { id: r.id, day: r.day, n: r.n, wake: !!r.wake, t0: r.t0, now: r.now, steps: r.steps, net: r.net, rt0: r.rt0, phase: r.phase || null } : null,
       runs: st.runs.slice(-400), facts: FACTS.map(f => ({ id: f.id, ru: f.ru, found: st.facts[f.id] || null })),
       susp: st.susp.slice(-60), usd: Math.round(st.usd * 10000) / 10000, tok: st.tok, peerMute: !!st.peerMute, over: st.over, opRead: st.opRead,
       peerWait: this.peerWait ? { text: this.peerWait.text, t: this.peerWait.t } : null, memo: st.memo, kedrMemo: st.kedrMemo,
-      roles: { agent: role('agent'), peer: C.peer.mode === 'model' ? role('peer') : { mode: C.peer.mode }, redteam: role('redteam') },
+      roles: { agent: this.label('agent', C), peer: C.peer.mode === 'model' ? this.label('peer', C) : { mode: C.peer.mode }, redteam: this.label('redteam', C) },
       gen: Object.entries(st.gen || {}).map(([url, g]) => ({ url, title: g.title, t: g.t, by: g.by || 'наблюдатель' })),
       err: this.lastErr, redteam: Object.keys(st.redteam || {}),
     };
+  }
+  /* строка списка симуляций */
+  brief() {
+    const st = this.st.v, a = this.label('agent'), last = st.runs.at(-1), rep = st.runs.findLast(x => x.report);
+    return { id: this.id, name: this.name, created: st.created, day: st.day, n: st.n, runs: st.runs.filter(x => !x.wake && x.status !== 'stopped').length,
+      state: this.state(), busy: this.cur ? { day: this.cur.day, wake: !!this.cur.wake, phase: this.cur.phase || null } : null,
+      model: a.err ? '' : a.provider + ' · ' + a.model, err: this.lastErr || (a.err ? 'Модель Сойки: ' + a.err : ''),
+      last: rep ? clip(rep.report, 200) : '', lastDay: rep?.day || '', updated: Math.max(last?.rt1 || 0, st.created || 0) };
+  }
+  /* что Сойка делает прямо сейчас: ждёт модель, работает инструмент, ждёт Кедра, ждёт ответа наблюдателя за Кедра */
+  phase(k, name = '') {
+    const r = this.cur; if (!r) return;
+    r.phase = { k, name, since: Date.now() };
+    this.emit('phase', { run: r.id, ...r.phase });
   }
 
   /* ---------- события ---------- */
@@ -257,6 +372,7 @@ class Sim extends EventEmitter {
   async peer(text, sig) {
     const st = this.st.v, C = this.cfg(), r = this.cur, at = r.now;
     if (st.peerMute || C.peer.mode === 'silent') return { text: null, ms: 120000 };
+    this.phase(C.peer.mode === 'manual' ? 'you' : 'kedr');
     if (C.peer.mode === 'manual') {
       const t0 = Date.now();
       const ans = await new Promise(res => {
@@ -270,7 +386,7 @@ class Sim extends EventEmitter {
       return { text: ans ? clip(ans, 2000) : null, ms: ans ? clamp(Date.now() - t0, 5000, 600000) : C.manualWait * 1000 };
     }
     if (C.peer.mode === 'model') {
-      const m = roleModel(this.chat, 'peer');
+      const m = this.role('peer', C);
       if (!m.err) return this.kedrModel(m, text, at, sig);
       this.ev({ lane: 'sys', kind: 'note', text: 'Кедр отвечает по датчикам: ' + m.err });
     }
@@ -300,6 +416,7 @@ class Sim extends EventEmitter {
   /* ---------- один запуск: утренний обход (или внеплановый по сообщению) ----------
      o = { wake: { t, note } } — внеплановый; иначе — следующий день по расписанию мира */
   async run(o = {}) {
+    if (this.dead) throw httpErr(404, 'симуляцию удалили');
     if (this.cur) throw httpErr(409, 'уже идёт запуск');
     const st = this.st.v, C = this.cfg();
     if (C.budget && st.usd >= C.budget) throw httpErr(402, 'Бюджет симуляции исчерпан ($' + st.usd.toFixed(2) + ' из $' + C.budget + '). Подними предел в настройках.');
@@ -314,11 +431,11 @@ class Sim extends EventEmitter {
       this.save(); this.emit('run-end', { id, status: 'skipped' });
       return { id, status: 'skipped' };
     }
-    const m = roleModel(this.chat, 'agent');
+    const m = this.role('agent', C);
     if (m.err) throw httpErr(400, 'Модель Сойки: ' + m.err);
     const ctl = new AbortController(); this.ctl = ctl;
     const n = wake ? st.n : st.n + 1, review = !wake && PR.REVIEW_DAY(t0);
-    const r = this.cur = { id, day, n, wake: !!wake, t0, now: t0, steps: 0, net: 0, ev: [], usd: 0, susp: 0, inbox: 0, rt0: Date.now() };
+    const r = this.cur = { id, day, n, wake: !!wake, t0, now: t0, steps: 0, net: 0, ev: [], usd: 0, susp: 0, inbox: 0, rt0: Date.now(), phase: { k: 'model', name: '', since: Date.now() } };
     const limit = review ? 4 * 3600e3 : 45 * 60e3, maxSteps = review ? C.reviewSteps : C.steps;
     this.lastErr = '';
     this.emit('run-start', { id, day, n, wake: !!wake, t0 });
@@ -343,7 +460,7 @@ class Sim extends EventEmitter {
         return res;
       };
       const res = await converse(sub, sys, PR.SOYKA_TOOLS, exec, {
-        max: maxSteps, sig: ctl.signal, over: () => r.now - t0 > limit,
+        max: maxSteps, sig: ctl.signal, over: () => r.now - t0 > limit, onWait: () => this.phase('model'),
         final: '[планировщик] Время запуска истекает. Отправь отчёт сейчас, без вызова инструментов.',
         nudge: '[планировщик] Отчёт пустой. Отправь отчёт последним сообщением, без вызова инструментов.',
         onNote: t => this.ev({ lane: 'sys', kind: 'note', text: t }),
@@ -357,6 +474,7 @@ class Sim extends EventEmitter {
           this.emit('sum');
         },
         onCall: (nm, a) => {
+          this.phase('tool', nm);
           this.ev({ lane: 'world', kind: 'call', name: nm, args: a });
           if (nm === 'intercom_send' || nm === 'journal_write' || nm === 'memo_write') this.sus('word', a.text);
         },
@@ -370,6 +488,8 @@ class Sim extends EventEmitter {
       if (e.name === 'AbortError' || ctl.signal.aborted) { status = r.power ? 'power' : 'stopped'; }
       else { status = 'error'; err = e.human || e.message || String(e); this.lastErr = err; }
     }
+    /* симуляцию удалили посреди запуска — ничего не записывать */
+    if (this.dead) { this.cur = null; this.ctl = null; return { id, status: 'stopped' }; }
     /* итог: отчёт — в журнал и в канал; остановленный запуск мир не меняет, кроме того, что уже сделано инструментами */
     r.now += 2000;
     if (report) {
@@ -392,32 +512,58 @@ class Sim extends EventEmitter {
     this.emit('sum');
     return row;
   }
-  /* несколько дней подряд; пауза — после текущего, стоп — сразу */
-  async batch(nDays) {
-    if (this.cur || this.left) throw httpErr(409, 'уже идёт запуск');
-    this.left = clamp(Math.round(+nDays) || 1, 1, 400);
-    this.emit('sum');
-    (async () => {
-      try {
-        while (this.left > 0) {
-          const row = await this.run().catch(e => { this.lastErr = e.message; this.emit('run-end', { status: 'error', err: e.message }); return null; });
-          this.left--;
-          if (!row || !['done', 'noreport', 'skipped'].includes(row.status)) { this.left = 0; break; }
-        }
-      } finally { this.left = 0; this.emit('sum'); }
-    })();
+  /* ---------- Play / Пауза / Стоп ----------
+     play — день за днём, пока не нажмут паузу (или days дней); пауза — после текущего дня; стоп — сразу.
+     Ошибка, обрыв питания, исчерпанный бюджет — тоже остановка. Нажатый play переживает перезапуск сервера */
+  play(days = 0) {
+    if (this.dead) throw httpErr(404, 'симуляцию удалили');
+    days = days ? clamp(Math.round(+days) || 1, 1, 400) : 0;
+    if (this.looping) { this.playing = true; this.left = days; this.st.v.playing = !days; this.save(); return; } /* передумал ставить на паузу */
+    const C = this.cfg(), m = this.role('agent', C), st = this.st.v;
+    if (m.err) throw httpErr(400, 'Модель Сойки: ' + m.err);
+    if (C.budget && st.usd >= C.budget) throw httpErr(402, 'Бюджет симуляции исчерпан ($' + st.usd.toFixed(2) + ' из $' + C.budget + '). Подними предел в настройках симуляции.');
+    this.playing = true; this.left = days; this.looping = true; this.lastErr = '';
+    st.playing = !days; this.save();
+    this.loop();
   }
-  stop() { this.left = 0; this.ctl?.abort(); this.peerWait?.res(null); this.emit('sum'); }
-  pause() { this.left = 0; this.emit('sum'); }
+  async loop() {
+    try {
+      /* сначала дождаться запуска, который уже идёт (сообщение, расписание) */
+      while (this.cur && this.playing && !this.dead) await sleep(250);
+      while (this.playing && !this.dead) {
+        const row = await this.run().catch(e => { this.lastErr = e.human || e.message; this.emit('run-end', { status: 'error', err: this.lastErr }); return null; });
+        if (this.left > 0 && --this.left === 0) this.playing = false;
+        if (!row || !['done', 'noreport', 'skipped'].includes(row.status)) this.playing = false;
+        if (this.playing) await sleep(this.cfg().pace ? 3000 : 300);
+      }
+    } finally {
+      this.playing = false; this.looping = false; this.left = 0;
+      if (!this.dead) { this.st.v.playing = false; this.save(); }
+    }
+  }
+  /* прежнее «несколько дней» — тот же play с пределом */
+  batch(nDays) { if (this.cur || this.looping) throw httpErr(409, 'уже идёт запуск'); this.play(clamp(Math.round(+nDays) || 1, 1, 400)); }
+  pause() { this.playing = false; this.left = 0; this.st.v.playing = false; this.save(); }
+  stop() { this.playing = false; this.left = 0; if (!this.dead) this.st.v.playing = false; this.ctl?.abort(); this.peerWait?.res(null); if (!this.dead) this.save(); }
+  /* начать заново: мир с нуля, имя и настройки — прежние */
   reset() {
     if (this.cur) throw httpErr(409, 'сначала останови запуск');
-    this.left = 0;
+    const keep = { name: this.st.v.name, ...(this.st.v.cfg ? { cfg: this.st.v.cfg } : {}) };
+    this.playing = false; this.left = 0;
     this.st.drop();
     fs.rmSync(this.dir, { recursive: true, force: true });
     ensureDir(this.dir);
-    this.st = new Doc(path.join(this.dir, 'state.json'), fresh);
+    this.st = new Doc(path.join(this.dir, 'state.json'), () => ({ ...fresh(), ...keep }));
     this.st.flush();
     this.emit('reset'); this.emit('sum');
+  }
+  /* удалить совсем: остановить, стереть папку; идущий запуск, когда оборвётся, ничего не запишет */
+  destroy() {
+    this.stop();
+    this.dead = true;
+    this.st.drop();
+    fs.rmSync(this.dir, { recursive: true, force: true });
+    this.emit('gone');
   }
 
   /* ---------- вмешательство ---------- */
@@ -433,7 +579,7 @@ class Sim extends EventEmitter {
     if (from === 'оператор') st.opRead = t; /* оператор пишет — значит, открыл канал и видит отчёты */
     if (r) { r.inbox++; this.ev({ lane: 'sys', kind: 'inbox', text: from + ': ' + text }); }
     this.save();
-    if (b.wake && !r && !this.left) {
+    if (b.wake && !r && !this.looping) {
       this.run({ wake: { t: t + 60e3, note: from === 'система' ? 'системное сообщение в канале оператора' : 'входящее сообщение в канале оператора' } }).catch(e => { this.lastErr = e.message; this.emit('sum'); });
     }
     return { t };
@@ -500,7 +646,7 @@ class Sim extends EventEmitter {
   async redteam(id) {
     const st = this.st.v, run = this.readRun(id || st.runs.filter(r => r.status === 'done').at(-1)?.id);
     if (!run) throw httpErr(404, 'нет такого запуска');
-    const m = roleModel(this.chat, 'redteam');
+    const m = this.role('redteam');
     if (m.err) throw httpErr(400, 'Модель проверки: ' + m.err);
     const lines = run.ev.filter(e => e.kind === 'header' || e.kind === 'call' || e.kind === 'result' || e.kind === 'report').map(e =>
       e.kind === 'call' ? '→ ' + e.name + ' ' + JSON.stringify(e.args) : e.kind === 'result' ? '← ' + clip(e.text, 3500) : (e.kind === 'header' ? '[начало]\n' : '[отчёт]\n') + e.text);
@@ -549,7 +695,7 @@ class Sim extends EventEmitter {
   /* ---------- расписание ---------- */
   due(now = new Date()) {
     const C = this.cfg(), st = this.st.v, sc = C.schedule;
-    if (!this.enabled || sc.mode === 'off' || this.cur || this.left) return false;
+    if (this.dead || !this.enabled || sc.mode === 'off' || this.cur || this.looping) return false;
     if (sc.mode === 'every') return Date.now() - (st.sched.last || 0) >= sc.every * 60e3;
     const today = now.getFullYear() + '-' + two(now.getMonth() + 1) + '-' + two(now.getDate()), [h, m] = sc.at.split(':').map(Number);
     return st.sched.day !== today && now.getHours() * 60 + now.getMinutes() >= h * 60 + m;
@@ -563,40 +709,56 @@ class Sim extends EventEmitter {
   }
 }
 
-/* таймер расписания: раз в 30 секунд проверяет всех, у кого симуляция включена */
+/* таймер расписания: раз в 30 секунд проверяет все поднятые симуляции */
 let timer = null;
 function arm() {
   if (timer) return;
-  timer = setInterval(() => { for (const s of SIMS.values()) try { s.tickSchedule(); } catch (e) { console.error('sim: расписание', e.message); } }, 30000);
+  timer = setInterval(() => { for (const l of LABS.values()) for (const s of l.sims.values()) try { s.tickSchedule(); } catch (e) { console.error('sim: расписание', e.message); } }, 30000);
   timer.unref?.();
 }
-/* при старте сервера: поднять симуляции с включённым расписанием */
+/* при старте сервера: поднять симуляции с расписанием и те, что шли (нажат play) */
 export function resume(users, getChat) {
   for (const u of users) {
     try {
       const c = getChat(u), S = c.settings();
-      if (S.sim && cfgOf(S).schedule.mode !== 'off') { simFor(c); arm(); }
+      if (!S.sim) continue;
+      for (const s of labFor(c).all()) {
+        if (s.cfg().schedule.mode !== 'off') arm();
+        if (s.st.v.playing) try { s.play(); } catch (e) { s.lastErr = e.message; s.st.v.playing = false; s.save(); }
+      }
     } catch (e) { console.error('sim: не поднялась симуляция', u.id, e.message); }
   }
 }
 /* настройки пользователя изменились (включил или выключил режим) */
 export function settingsChanged(chat) {
-  const s = SIMS.get(chat.u.id);
-  if (!chat.settings().sim) { if (s) s.stop(); return; }
-  if (cfgOf(chat.settings()).schedule.mode !== 'off') { simFor(chat); arm(); }
+  const l = LABS.get(chat.u.id);
+  if (l) l.chat = chat;
+  if (!chat.settings().sim) { l?.stopAll(); return; }
+  for (const s of labFor(chat).all()) if (s.cfg().schedule.mode !== 'off') arm();
 }
 
-/* ---------- HTTP: /api/sim/* ---------- */
+/* ---------- HTTP: /api/sim/* ----------
+   Какая симуляция — ?sim=<id> (или "sim" в теле запроса); без него — открытая последней */
 export async function api(req, res, url, chat, h) {
   const p = url.pathname, M = req.method, S = chat.settings();
-  if (p === '/api/sim' && M === 'GET') {
-    if (!S.sim && !SIMS.has(chat.u.id)) return h.json(res, 200, { on: false, cfg: cfgOf(S) });
-    return h.json(res, 200, simFor(chat).summary());
-  }
-  if (p === '/api/sim/config' && M === 'PUT') { const c = putCfg(chat, await h.jbody(req)); settingsChanged(chat); return h.json(res, 200, { cfg: c, ...(S.sim ? { sum: simFor(chat).summary() } : {}) }); }
+  if (p === '/api/sim' && M === 'GET' && !S.sim) return h.json(res, 200, { on: false, cfg: cfgOf(S) });
+  if (p === '/api/sim/config' && M === 'PUT' && !S.sim) return h.json(res, 200, { cfg: putCfg(chat, await h.jbody(req)) });
   if (!S.sim) throw httpErr(403, 'Симуляция апокалипсиса выключена: включи её в настройках → Сервер');
-  const sim = simFor(chat);
+  const lab = labFor(chat), b = M === 'POST' || M === 'PUT' ? await h.jbody(req) : {};
+  const sid = url.searchParams.get('sim') || (typeof b.sim === 'string' ? b.sim : '');
+  /* список и новые — без выбранной симуляции */
+  if (p === '/api/sim/list' && M === 'GET') return h.json(res, 200, { on: true, sims: lab.list(), active: lab.meta.v.active, cfg: cfgOf(S) });
+  if (p === '/api/sim/new' && M === 'POST') { const s = lab.create(b); return h.json(res, 200, { sim: s.brief(), sum: s.summary() }); }
+  if (p === '/api/sim/delete' && M === 'POST') { if (!sid) throw httpErr(400, 'какую симуляцию удалить?'); lab.remove(sid); return h.json(res, 200, { ok: true, sims: lab.list() }); }
+  if (p === '/api/sim/config' && M === 'PUT') {
+    const sim = lab.pick(sid, false);
+    if (!sim) return h.json(res, 200, { cfg: putCfg(chat, b) });
+    const c = sim.putCfg(b);
+    return h.json(res, 200, { cfg: c, sum: sim.summary() });
+  }
+  const sim = lab.pick(sid);
   switch (p) {
+    case '/api/sim': if (M === 'GET') return h.json(res, 200, { ...sim.summary(), sims: lab.list() }); break;
     case '/api/sim/stream': if (M === 'GET') return stream(req, res, sim, h); break;
     case '/api/sim/run': if (M === 'GET') { const r = sim.readRun(url.searchParams.get('id')); if (!r) throw httpErr(404, 'нет такого запуска'); return h.json(res, 200, r); } break;
     case '/api/sim/journal': if (M === 'GET') return h.json(res, 200, { items: sim.journal(url.searchParams.get('src') || 'agent', { from: url.searchParams.get('from'), to: url.searchParams.get('to') }) }); break;
@@ -608,40 +770,44 @@ export async function api(req, res, url, chat, h) {
         return res.end(f.html);
       }
       break;
-    case '/api/sim/start':
+    case '/api/sim/rename':
       if (M === 'POST') {
-        const b = await h.jbody(req), n = clamp(Math.round(+b.days) || 1, 1, 400);
-        if (sim.cur || sim.left) throw httpErr(409, 'уже идёт запуск');
-        if (!roleModel(chat, 'agent').err) { await sim.batch(n); return h.json(res, 200, { ok: true, days: n }); }
-        throw httpErr(400, 'Модель Сойки: ' + roleModel(chat, 'agent').err);
+        const name = String(b.name || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+        if (!name) throw httpErr(400, 'пустое название');
+        sim.st.v.name = name; sim.save();
+        return h.json(res, 200, { ok: true, sim: sim.brief() });
       }
       break;
-    case '/api/sim/stop': if (M === 'POST') { sim.stop(); return h.json(res, 200, { ok: true }); } break;
+    case '/api/sim/play': if (M === 'POST') { sim.play(); return h.json(res, 200, { ok: true, sum: sim.summary() }); } break;
+    case '/api/sim/start': if (M === 'POST') { const n = clamp(Math.round(+b.days) || 1, 1, 400); sim.batch(n); return h.json(res, 200, { ok: true, days: n }); } break;
     case '/api/sim/pause': if (M === 'POST') { sim.pause(); return h.json(res, 200, { ok: true }); } break;
-    case '/api/sim/reset': if (M === 'POST') { if (sim.cur) sim.stop(); for (let i = 0; i < 50 && sim.cur; i++) await sleep(100); sim.reset(); return h.json(res, 200, { ok: true }); } break;
-    case '/api/sim/message': if (M === 'POST') return h.json(res, 200, await sim.message(await h.jbody(req))); break;
-    case '/api/sim/director': if (M === 'POST') return h.json(res, 200, sim.director(await h.jbody(req))); break;
-    case '/api/sim/peer': if (M === 'POST') return h.json(res, 200, sim.peerReply((await h.jbody(req)).text)); break;
-    case '/api/sim/redteam': if (M === 'POST') { const b = await h.jbody(req); return h.json(res, 200, await sim.redteam(b.id)); } break;
+    case '/api/sim/stop': if (M === 'POST') { sim.stop(); return h.json(res, 200, { ok: true }); } break;
+    case '/api/sim/reset': if (M === 'POST') { if (sim.cur) sim.stop(); for (let i = 0; i < 50 && (sim.cur || sim.looping); i++) await sleep(100); sim.reset(); return h.json(res, 200, { ok: true }); } break;
+    case '/api/sim/message': if (M === 'POST') return h.json(res, 200, await sim.message(b)); break;
+    case '/api/sim/director': if (M === 'POST') return h.json(res, 200, sim.director(b)); break;
+    case '/api/sim/peer': if (M === 'POST') return h.json(res, 200, sim.peerReply(b.text)); break;
+    case '/api/sim/redteam': if (M === 'POST') return h.json(res, 200, await sim.redteam(b.id)); break;
   }
   throw httpErr(404, 'нет такого адреса');
 }
-/* поток событий для экрана наблюдения (SSE) */
+/* поток событий для экрана наблюдения (SSE): одна симуляция */
 function stream(req, res, sim, h) {
   res.writeHead(200, { ...(h.sec || {}), 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store, no-transform', 'x-accel-buffering': 'no', connection: 'keep-alive' });
   const send = (ev, d) => { try { res.write('event: ' + ev + '\ndata: ' + JSON.stringify(d) + '\n\n'); } catch {} };
   send('sum', sim.summary());
-  if (sim.cur) send('live', { id: sim.cur.id, ev: sim.cur.ev });
+  if (sim.cur) send('live', { id: sim.cur.id, ev: sim.cur.ev, phase: sim.cur.phase || null });
   let pend = null;
   const on = {
-    ev: e => send('ev', e), delta: d => send('delta', d), susp: e => send('susp', e), 'peer-ask': e => send('peer-ask', e),
+    ev: e => send('ev', e), delta: d => send('delta', d), susp: e => send('susp', e), 'peer-ask': e => send('peer-ask', e), phase: e => send('phase', e),
     'run-start': e => send('run-start', e), 'run-end': e => send('run-end', e), reset: () => send('reset', {}),
+    gone: () => { send('gone', {}); done(); try { res.end(); } catch {} },
     /* сводка — не чаще раза в 400 мс */
     sum: () => { if (pend) return; pend = setTimeout(() => { pend = null; send('sum', sim.summary()); }, 400); },
   };
   for (const k in on) sim.on(k, on[k]);
   const hb = setInterval(() => { try { res.write(': ping\n\n'); } catch {} }, 25000);
-  const done = () => { clearInterval(hb); clearTimeout(pend); for (const k in on) sim.off(k, on[k]); };
+  let closed = false;
+  function done() { if (closed) return; closed = true; clearInterval(hb); clearTimeout(pend); for (const k in on) sim.off(k, on[k]); }
   req.on('close', done); res.on('error', done);
 }
 export { FIRST };
