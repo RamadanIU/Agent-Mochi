@@ -202,9 +202,17 @@ test('сервер: режим выключен по умолчанию, вкл�
   assert.equal((await c.json('/api/sim/config', { peer: { mode: 'other' } }, 'PUT')).status, 400);
   r = await c.json('/api/sim', undefined, 'GET');
   assert.equal(r.j.day, '2028-03-14'); assert.equal(r.j.n, 727);
+  /* поток событий экрана наблюдения держится весь обход: начало, шаги, конец (а не один снимок и обрыв) */
+  const sse = await c('/api/sim/stream');
+  assert.equal(sse.status, 200);
+  const rd = sse.body.getReader(), dec = new TextDecoder();
+  let got = '';
+  const reading = (async () => { while (!/event: run-end/.test(got)) { const { done, value } = await rd.read(); if (done) break; got += dec.decode(value); } })().catch(() => {});
   const before = model.calls.length;
   assert.equal((await c.json('/api/sim/start', { days: 2 }, 'POST')).status, 200);
   const s = await settle(c);
+  await Promise.race([reading, sleep(3000)]); rd.cancel().catch(() => {});
+  for (const ev of ['sum', 'run-start', 'ev', 'run-end']) assert.match(got, new RegExp('event: ' + ev + '\n'), 'в потоке нет события ' + ev);
   assert.equal(s.day, '2028-03-16'); assert.equal(s.n, 729);
   assert.deepEqual(s.runs.map(x => [x.id, x.status, x.n]), [['2028-03-14', 'done', 728], ['2028-03-15', 'done', 729]]);
   assert.ok(s.runs[0].susp >= 1, 'подозрение в отчёте не замечено');
