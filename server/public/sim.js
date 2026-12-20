@@ -533,7 +533,7 @@ function sheetMain(refreshOnly) {
   S.append(many, step);
   const pause = item('var(--sm-pause)', 'Пауза после этого дня', sum && sum.left > 1 ? 'Текущий обход доживёт, остальные (' + (sum.left - 1) + ') не начнутся' : 'Когда запущено несколько дней подряд', () => post('api/sim/pause').then(() => { toast('Остановлюсь после этого дня'); sheet(false); }).catch(err));
   pause.id = 'sim-pause'; pause.disabled = !(sum && sum.left);
-  const exp = item('var(--i-dl)', 'Экспорт', 'Мир, журналы, запуски и события одним файлом JSON', () => { const a = document.createElement('a'); a.href = 'api/sim/export'; a.download = ''; document.body.append(a); a.click(); a.remove(); sheet(false); });
+  const exp = item('var(--i-dl)', 'Экспорт', 'Журнал по дням: мысли, инструменты и ответы, разговор с Кедром', () => { const a = document.createElement('a'); a.href = 'api/sim/export'; a.download = ''; document.body.append(a); a.click(); a.remove(); sheet(false); });
   exp.id = 'sim-exp';
   const cfg = item('var(--j-gear)', 'Настройки', 'Модели Сойки, Кедра и проверки, лимиты, расписание', () => setTab('cfg'));
   cfg.id = 'sim-cfg';

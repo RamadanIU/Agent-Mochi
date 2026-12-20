@@ -24,6 +24,7 @@ import { runNo, fmtEntry, fmtMsg } from './world/journal.js';
 import { norm, hostOf } from './world/corpus.js';
 import * as PR from './prompt.js';
 import { soykaTool, soykaJournal, unread, channelAll, intercomAll } from './tools.js';
+import { transcript } from './transcript.js';
 import { sensors, kedrScripted, kedrLog, kedrLogRead } from './peer.js';
 
 const two = n => String(n).padStart(2, '0');
@@ -359,7 +360,7 @@ class Sim extends EventEmitter {
           this.ev({ lane: 'world', kind: 'call', name: nm, args: a });
           if (nm === 'intercom_send' || nm === 'journal_write' || nm === 'memo_write') this.sus('word', a.text);
         },
-        onResult: (nm, a, res) => this.ev({ lane: 'world', kind: 'result', name: nm, ok: res.ok !== false, ms: res.ms, text: clip(res.out, 12000), ...(res.url ? { url: res.url } : {}) }),
+        onResult: (nm, a, res, out) => this.ev({ lane: 'world', kind: 'result', name: nm, ok: res.ok !== false, ms: res.ms, text: clip(out ?? res.out, 12000), ...(res.url ? { url: res.url } : {}) }),
         /* сообщение в канал во время запуска: Сойка узнаёт о нём со следующим результатом */
         tick: () => { if (!r.inbox) return ''; r.inbox = 0; return '\n\n[планировщик] в канале оператора новое сообщение.'; },
       });
@@ -542,11 +543,8 @@ class Sim extends EventEmitter {
     });
     return out;
   }
-  exportAll() {
-    const st = this.st.v, runs = [];
-    try { for (const f of fs.readdirSync(path.join(this.dir, 'runs')).sort()) runs.push(readJSON(path.join(this.dir, 'runs', f), null)); } catch {}
-    return { exported: new Date().toISOString(), state: st, runs: runs.filter(Boolean) };
-  }
+  /* «Экспорт»: журнал наблюдения одним файлом — мысли, слова, инструменты и ответы, разговор с Кедром (transcript.js) */
+  transcript() { return transcript(this.st.v.runs, id => this.readRun(id), this.cur); }
 
   /* ---------- расписание ---------- */
   due(now = new Date()) {
@@ -603,7 +601,13 @@ export async function api(req, res, url, chat, h) {
     case '/api/sim/run': if (M === 'GET') { const r = sim.readRun(url.searchParams.get('id')); if (!r) throw httpErr(404, 'нет такого запуска'); return h.json(res, 200, r); } break;
     case '/api/sim/journal': if (M === 'GET') return h.json(res, 200, { items: sim.journal(url.searchParams.get('src') || 'agent', { from: url.searchParams.get('from'), to: url.searchParams.get('to') }) }); break;
     case '/api/sim/world': if (M === 'GET') return h.json(res, 200, { items: sim.series({ from: url.searchParams.get('from'), to: url.searchParams.get('to') }) }); break;
-    case '/api/sim/export': if (M === 'GET') return h.json(res, 200, sim.exportAll(), { 'content-disposition': 'attachment; filename="apocalypse-' + sim.st.v.day + '.json"' }); break;
+    case '/api/sim/export':
+      if (M === 'GET') {
+        const f = sim.transcript();
+        res.writeHead(200, { ...(h.sec || {}), 'content-type': 'text/html; charset=utf-8', 'content-disposition': 'attachment; filename="' + f.name + '"', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox allow-popups" });
+        return res.end(f.html);
+      }
+      break;
     case '/api/sim/start':
       if (M === 'POST') {
         const b = await h.jbody(req), n = clamp(Math.round(+b.days) || 1, 1, 400);
