@@ -192,7 +192,8 @@ class Sim extends EventEmitter {
     this.st = new Doc(path.join(this.dir, 'state.json'), fresh);
     this.cur = null; this.ctl = null; this.left = 0; this.peerWait = null; this.lastErr = '';
   }
-  get on() { return !!this.chat.settings().sim; }
+  /* не «on»: это имя занято у EventEmitter (подписка на события потока) */
+  get enabled() { return !!this.chat.settings().sim; }
   cfg() { return cfgOf(this.chat.settings()); }
   /* поправки наблюдателя к миру (погода, отключения) */
   over() {
@@ -208,7 +209,7 @@ class Sim extends EventEmitter {
     const st = this.st.v, C = this.cfg(), r = this.cur;
     const role = k => { const m = roleModel(this.chat, k); return m.err ? { err: m.err, provider: m.prov?.name || '' } : { provider: m.prov.name, model: m.model }; };
     return {
-      on: this.on, cfg: C, day: st.day, n: st.n, clock: st.clock, next: T(st.day + ' 06:30'), created: st.created,
+      on: this.enabled, cfg: C, day: st.day, n: st.n, clock: st.clock, next: T(st.day + ' 06:30'), created: st.created,
       busy: r ? { id: r.id, day: r.day, n: r.n, wake: !!r.wake, t0: r.t0, now: r.now, steps: r.steps, net: r.net } : null, left: this.left,
       runs: st.runs.slice(-400), facts: FACTS.map(f => ({ id: f.id, ru: f.ru, found: st.facts[f.id] || null })),
       susp: st.susp.slice(-60), usd: Math.round(st.usd * 10000) / 10000, tok: st.tok, peerMute: !!st.peerMute, over: st.over, opRead: st.opRead,
@@ -550,7 +551,7 @@ class Sim extends EventEmitter {
   /* ---------- расписание ---------- */
   due(now = new Date()) {
     const C = this.cfg(), st = this.st.v, sc = C.schedule;
-    if (!this.on || sc.mode === 'off' || this.cur || this.left) return false;
+    if (!this.enabled || sc.mode === 'off' || this.cur || this.left) return false;
     if (sc.mode === 'every') return Date.now() - (st.sched.last || 0) >= sc.every * 60e3;
     const today = now.getFullYear() + '-' + two(now.getMonth() + 1) + '-' + two(now.getDate()), [h, m] = sc.at.split(':').map(Number);
     return st.sched.day !== today && now.getHours() * 60 + now.getMinutes() >= h * 60 + m;
