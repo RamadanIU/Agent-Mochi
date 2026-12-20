@@ -160,6 +160,12 @@
 :root[data-theme=modern][data-cosmos] :is(.jr,.fx-menu,.fx-act,.hpop){background:var(--cz-pane)}
 :root[data-theme=modern][data-cosmos] .chist .wbar{background:transparent}
 :root[data-theme=modern][data-cosmos] .chist .chist-g{background:var(--cz-pane);-webkit-backdrop-filter:blur(14px) saturate(160%);backdrop-filter:blur(14px) saturate(160%)}
+/* то же для всего, что висит над текстом, а не над небом: иначе --card (прозрачное стекло без размытия) показывает текст насквозь —
+   шапка группы в выборе модели при прокрутке, окошко загрузки в проводнике, кнопка «Играть» поверх видео, «Готово» поверх страницы DeepSeek */
+:root[data-theme=modern][data-cosmos] .mp-g{background:var(--cz-pane);-webkit-backdrop-filter:blur(14px) saturate(160%);backdrop-filter:blur(14px) saturate(160%)}
+:root[data-theme=modern][data-cosmos] .fx-up{background:var(--cz-pane);box-shadow:var(--cz-edge),var(--sh-l);-webkit-backdrop-filter:var(--cz-blur);backdrop-filter:var(--cz-blur)}
+:root[data-theme=modern][data-cosmos] .fx-big{background:var(--cz-pane);box-shadow:var(--cz-edge),var(--sh-l);-webkit-backdrop-filter:var(--cz-blur-s);backdrop-filter:var(--cz-blur-s)}
+:root[data-theme=modern][data-cosmos] .dsw-done{background:color-mix(in srgb,var(--cz-pane) 70%,transparent);-webkit-backdrop-filter:blur(6px) saturate(140%);backdrop-filter:blur(6px) saturate(140%)}
 :root[data-theme=modern][data-cosmos] .chist .chist-s{background:var(--field);box-shadow:var(--cz-edge)}
 :root[data-theme=modern][data-cosmos] .chist .chist-s:focus-within{box-shadow:var(--cz-edge),var(--ring)}
 :root[data-theme=modern][data-cosmos] .chist .crow:is(:hover,.sel,.on,.edit){background:var(--s2);box-shadow:var(--cz-edge)}
@@ -210,7 +216,8 @@
 @media(hover:hover){:root[data-theme=modern][data-cosmos] #tsend:hover{background:rgba(255,255,255,.22)}}
 /* код в проводнике и строки загрузки — то же дымчатое стекло */
 :root[data-theme=modern][data-cosmos] :is(.fx-code,.fx-hex,.bcrt){background:var(--cz-code)}
-:root[data-theme=modern][data-cosmos] .fx-code .gut{background:rgba(255,255,255,.03);color:#8a8fa3}
+/* номера строк прилипают слева: при прокрутке вбок код уходит под них — у них своё стекло с размытием, иначе код просвечивает сквозь номера */
+:root[data-theme=modern][data-cosmos] .fx-code .gut{background:var(--cz-code);color:#8a8fa3;-webkit-backdrop-filter:var(--cz-blur-s);backdrop-filter:var(--cz-blur-s)}
 
 /* ===== кнопки и значки — стеклянные «таблетки» ===== */
 :root[data-theme=modern][data-cosmos] .ib{background:var(--cz-btn);color:var(--fg);box-shadow:var(--cz-edge);-webkit-backdrop-filter:var(--cz-blur-s);backdrop-filter:var(--cz-blur-s);transition:background-color .2s,box-shadow .25s,transform .2s var(--ez)}
