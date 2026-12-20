@@ -397,6 +397,11 @@ const CSS = `
 :root[data-theme=modern] #sim .sm-mi b{font-weight:500}
 :root[data-theme=modern] #sim .sm-sh{font-weight:600}
 @media(min-width:720px){:root[data-theme=modern] #sim .sm-scrim{background:transparent}:root[data-theme=modern] #sim .sm-sheet{border-radius:14px}}
+/* «Космос»: --card там — прозрачное стекло, и без размытия лента просвечивала сквозь меню. Лист — плотное стекло окна с размытием,
+   а затемнение под ним тоже размывает ленту, как у окон темы */
+:root[data-theme=modern][data-cosmos] #sim .sm-scrim{background:rgba(6,6,24,.3);-webkit-backdrop-filter:blur(8px) saturate(140%);backdrop-filter:blur(8px) saturate(140%)}
+:root[data-theme=modern][data-cosmos] #sim .sm-sheet{background:var(--cz-pane);box-shadow:var(--cz-edge),0 0 0 1px var(--bd2),var(--sh-l);-webkit-backdrop-filter:var(--cz-blur);backdrop-filter:var(--cz-blur)}
+@media(min-width:720px){:root[data-theme=modern][data-cosmos] #sim .sm-scrim{background:transparent;-webkit-backdrop-filter:none;backdrop-filter:none}}
 
 /* сообщение внизу */
 #sim .sm-toast{position:absolute;left:50%;bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:30;transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);padding:10px 14px;background:var(--fg);color:var(--bg);font:var(--n-sm);box-shadow:4px 4px 0 0 var(--dsh);border-radius:var(--r2);animation:smUp .25s var(--ez)}
