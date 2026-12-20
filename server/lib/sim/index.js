@@ -310,7 +310,7 @@ class Sim extends EventEmitter {
   summary() {
     const st = this.st.v, C = this.cfg(), r = this.cur;
     return {
-      id: this.id, name: this.name, on: this.enabled, cfg: C, day: st.day, n: st.n, clock: st.clock, next: T(st.day + ' 06:30'), created: st.created,
+      id: this.id, name: this.name, on: this.enabled, now: Date.now(), cfg: C, day: st.day, n: st.n, clock: st.clock, next: T(st.day + ' 06:30'), created: st.created,
       state: this.state(), playing: this.playing, left: this.left,
       busy: r ? { id: r.id, day: r.day, n: r.n, wake: !!r.wake, t0: r.t0, now: r.now, steps: r.steps, net: r.net, rt0: r.rt0, phase: r.phase || null } : null,
       runs: st.runs.slice(-400), facts: FACTS.map(f => ({ id: f.id, ru: f.ru, found: st.facts[f.id] || null })),
