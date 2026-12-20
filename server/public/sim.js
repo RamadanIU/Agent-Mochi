@@ -73,7 +73,8 @@ const CSS = `
   :root[data-theme=modern] #sim.sm-win{border:0;border-radius:18px;box-shadow:0 0 0 1px var(--bd),var(--sh-l)}
 }
 #sim [hidden]{display:none!important}
-#sim button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+/* сегменты (.seg) — родной переключатель приложения: сброс их не трогает, иначе выбранный пункт теряет свой цвет */
+#sim button:where(:not(.seg>button)){font:inherit;color:inherit;background:none;border:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
 #sim button:disabled{opacity:.45;cursor:default}
 #sim :focus-visible{outline:2px solid var(--hi,var(--acc));outline-offset:2px}
 #sim .sm-i{display:inline-block;flex:none;width:16px;height:16px;background:currentColor;-webkit-mask:var(--ico) center/contain no-repeat;mask:var(--ico) center/contain no-repeat}
